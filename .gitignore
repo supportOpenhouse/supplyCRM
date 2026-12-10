@@ -1,0 +1,18 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+.env.local
+*.log
+node_modules/
+dist/
+.vite/
+.DS_Store
+.pytest_cache/
+*.csv
+
+# Personal/local Claude Code session notes.
+CLAUDE.md
+.claude/
+graphify-out/

@@ -1,0 +1,122 @@
+import { createContext, useContext, useEffect, useState } from 'react';
+import { api, setAuthToken } from '../api/client.js';
+import DottedSurface from '../components/DottedSurface.jsx';
+import { isFestive } from '../utils/festive.js';
+
+const AuthContext = createContext(null);
+
+export function AuthProvider({ children }) {
+  const [user, setUser] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [transition, setTransition] = useState(null); // null | 'in' (sign-in) | 'out' (sign-out)
+  const [tname, setTname] = useState('');             // name shown in the curtain greeting
+
+  // Play the full-screen "grow" curtain. 1900ms must outlast the CSS animation
+  // (~1.7s) in styles.css (.welcome-curtain).
+  function runCurtain(kind, name) {
+    setTname(name || '');
+    setTransition(kind);
+    setTimeout(() => setTransition(null), 1900);
+  }
+
+  // Sign in: start the curtain first, then flip the user ~once it has covered
+  // the screen, so the gradient grows out of the real hero (no pop) and the
+  // login -> dashboard route swap stays hidden behind the orange.
+  function signIn(u) {
+    runCurtain('in', u?.name);
+    setTimeout(() => setUser(u), 650);
+  }
+
+  useEffect(() => {
+    const token = localStorage.getItem('scrm_token');
+    if (!token) {
+      // `npm run dev` only: sign in via the backend's local bypass (DEV_LOGIN_EMAIL).
+      // Production builds strip this branch; the endpoint 404s unless configured.
+      if (import.meta.env.DEV) {
+        api.post('/api/auth/dev-login', {}, { silent: true })
+          .then((r) => { localStorage.setItem('scrm_token', r.token); setAuthToken(r.token); setUser(r.user); })
+          .catch(() => {})
+          .finally(() => setLoading(false));
+        return;
+      }
+      setLoading(false); return;
+    }
+    setAuthToken(token);
+    api.get('/api/auth/me')
+      .then((r) => setUser(r.user))
+      .catch(() => {
+        localStorage.removeItem('scrm_token');
+        setAuthToken(null);
+      })
+      .finally(() => setLoading(false));
+  }, []);
+
+  // Session killed server-side (any 401 while signed in) — drop auth immediately
+  // so RequireAuth redirects to /login. No "Goodbye" curtain: this isn't a
+  // deliberate sign-out, and the client's toast needs to stay readable.
+  useEffect(() => {
+    function onExpired() {
+      localStorage.removeItem('scrm_token');
+      setAuthToken(null);
+      setUser(null);
+    }
+    window.addEventListener('auth:expired', onExpired);
+    return () => window.removeEventListener('auth:expired', onExpired);
+  }, []);
+
+  async function loginWithGoogle(idToken) {
+    const r = await api.post('/api/auth/google', { id_token: idToken });
+    localStorage.setItem('scrm_token', r.token);
+    setAuthToken(r.token);
+    signIn(r.user);
+  }
+
+  function logout() {
+    runCurtain('out', user?.name);
+    // Cover the dashboard first, then clear auth (which redirects to /login
+    // behind the orange) so "Goodbye" plays over the dashboard, not the login.
+    setTimeout(() => {
+      localStorage.removeItem('scrm_token');
+      setAuthToken(null);
+      setUser(null);
+    }, 650);
+  }
+
+  return (
+    <AuthContext.Provider value={{ user, loading, loginWithGoogle, logout }}>
+      {children}
+      {transition && (
+        <div className={`welcome-curtain ${transition}`} aria-hidden="true">
+          {/* The orange gradient that grows to fill the screen. */}
+          <div className="wc-grad">
+            {/* Full hero, kept intact (same content/layout as the login screen). */}
+            <div className="login-hero wc-hero">
+              <DottedSurface />
+              <div className="lh-brand">
+                <img src="/oh_full_logo.png" alt="Openhouse" />
+              </div>
+              <div>
+                <h2>Supply CRM</h2>
+                <p className="lh-sub">by Openhouse</p>
+              </div>
+              <div className="lh-sub">Supply · Internal portal</div>
+            </div>
+            <div className="wc-greeting">
+              <span className="wc-hi">{transition === 'out' ? 'Goodbye :(' : (isFestive() ? 'Happy Diwali,' : 'Welcome back,')}</span>
+              <span className="wc-name">{tname ? tname.split(' ')[0] : ''}</span>
+            </div>
+          </div>
+          {/* Sign-out only: slides in from the right after "Goodbye" fades,
+              rebuilding the login layout (orange hero left + white form right). */}
+          <div className="wc-white" />
+        </div>
+      )}
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth() {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error('useAuth must be used inside AuthProvider');
+  return ctx;
+}

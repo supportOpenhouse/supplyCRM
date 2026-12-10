@@ -1,0 +1,75 @@
+"""Flask entry point for Openhouse Supply CRM.
+
+Local dev: `python -m backend.app`  (port 5070)
+Production (Render): gunicorn wsgi:app (see backend/render.yaml)
+"""
+from __future__ import annotations
+
+import logging
+import os
+from datetime import date, datetime
+from decimal import Decimal
+
+from flask import Flask, jsonify
+from flask.json.provider import DefaultJSONProvider
+from flask_compress import Compress
+from flask_cors import CORS
+
+from . import config
+from .api import analytics as analytics_api
+from .api import auth as auth_api
+from .db import get_conn, get_cp_conn
+
+logging.basicConfig(level=getattr(logging, config.LOG_LEVEL, logging.INFO))
+
+
+class _JSONProvider(DefaultJSONProvider):
+    """NUMERIC → JSON numbers; datetimes/dates → ISO-8601 (Flask's default is RFC 822)."""
+
+    @staticmethod
+    def default(o):
+        if isinstance(o, Decimal):
+            return int(o) if o == o.to_integral_value() else float(o)
+        if isinstance(o, (datetime, date)):
+            return o.isoformat()
+        return DefaultJSONProvider.default(o)
+
+
+def _ping(get) -> str:
+    try:
+        c = get()
+        try:
+            with c, c.cursor() as cur:
+                cur.execute("SELECT 1")
+        finally:
+            c.close()
+        return "connected"
+    except Exception as e:
+        return f"error: {e}"
+
+
+def create_app() -> Flask:
+    if not config.JWT_SECRET:
+        raise RuntimeError("JWT_SECRET is not set — set it in backend/.env before starting the app.")
+
+    app = Flask(__name__)
+    app.json = _JSONProvider(app)
+    CORS(app, origins=[config.FRONTEND_ORIGIN], supports_credentials=False)
+    Compress(app)
+
+    @app.get("/api/health")
+    def health():
+        return jsonify({"status": "ok", "db": _ping(get_conn), "cp_db": _ping(get_cp_conn)})
+
+    app.register_blueprint(auth_api.bp)
+    app.register_blueprint(analytics_api.bp)
+    return app
+
+
+app = create_app()
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", 5070))
+    debug = os.environ.get("FLASK_DEBUG", "").strip().lower() in ("1", "true", "yes", "on")
+    app.run(host="0.0.0.0", port=port, debug=debug)

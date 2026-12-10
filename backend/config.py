@@ -1,0 +1,41 @@
+"""Runtime config loaded from environment variables (backend/.env, then repo-root .env).
+
+DATABASE_URL is the Direct Inventory app DB (users/auth + inventory + activity_log).
+CP_DB_URL is the CP Inventory Portal app DB. Both portals' full env was copied into
+backend/.env so their modules can be ported in later; only the vars below are read today.
+JWT_SECRET is required — the app refuses to start without it (see app.py).
+"""
+from __future__ import annotations
+
+import os
+
+from dotenv import load_dotenv
+
+_BACKEND_DIR = os.path.dirname(os.path.abspath(__file__))
+load_dotenv(os.path.join(_BACKEND_DIR, ".env"))
+load_dotenv()
+
+# DB
+DATABASE_URL          = os.environ.get("DATABASE_URL", "")
+PROPERTIES_DB_URL     = os.environ.get("PROPERTIES_DB_URL", "")
+CP_DB_URL             = os.environ.get("CP_DB_URL", "")
+
+# Auth
+JWT_SECRET            = os.environ.get("JWT_SECRET", "")
+JWT_ALGORITHM         = "HS256"
+JWT_EXPIRY_HOURS      = 24 * 7
+GOOGLE_OAUTH_CLIENT_ID = os.environ.get("GOOGLE_OAUTH_CLIENT_ID", "")
+ALLOWED_EMAIL_DOMAIN  = os.environ.get("ALLOWED_EMAIL_DOMAIN", "openhouse.in")
+
+# LOCAL ONLY: when set, POST /api/auth/dev-login signs in as this user without Google.
+# Never set it on Render. The endpoint also refuses non-loopback callers.
+DEV_LOGIN_EMAIL       = os.environ.get("DEV_LOGIN_EMAIL", "").strip().lower()
+
+# Analytics results are cached in-process this long (leadership reads them weekly).
+ANALYTICS_TTL_HOURS   = float(os.environ.get("ANALYTICS_TTL_HOURS", "6") or 6)
+
+# CORS
+FRONTEND_ORIGIN       = os.environ.get("FRONTEND_ORIGIN", "http://localhost:5174")
+
+# Misc
+LOG_LEVEL             = os.environ.get("LOG_LEVEL", "INFO")
