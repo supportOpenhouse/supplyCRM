@@ -1965,7 +1965,13 @@ button.cpm-item { width: 100%; text-align: left; font: inherit; color: inherit; 
 .an-kpi .st-num { font-size: 30px; }
 .an-kpi-sub { font-size: 12px; color: var(--text-muted); }
 .an-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
-.an-sticky { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 10px 0; }
+.an-sticky {
+  /* full-bleed toolbar: cancels .main's 24px padding so cards scroll cleanly under it */
+  position: sticky; top: -24px; z-index: 5;
+  margin: 0 -24px 16px; padding: 12px 24px;
+  background: var(--bg); border-bottom: 1px solid var(--border);
+  box-shadow: 0 6px 12px -10px rgba(24, 21, 19, 0.25);
+}
 .an-filter-lbl { font-size: 12px; font-weight: 600; color: var(--text-muted); margin-left: 6px; }
 .an-jump { display: flex; flex-wrap: wrap; gap: 6px; }
 .an-jump .pill { text-decoration: none; font-size: 12px; }

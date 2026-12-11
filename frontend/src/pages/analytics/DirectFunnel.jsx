@@ -63,8 +63,7 @@ export default function DirectFunnel({ leads }) {
         <Kpi label="Lead → conversion" value={fmtP(fAll.lead_to_conv_pct)} sub={`Connected: ${fmtP(fAll.connect_pct)}`} />
       </div>
 
-      <Section id="di-city" title="1 · Posting → dashboard → assignment → first call, by city"
-        note={'Hours are clock hours, including nights and Sundays. "Not yet assigned" counts leads still with the Unallocated placeholder.'}>
+      <Section id="di-city" title="1 · Posting → dashboard → assignment → first call, by city">
         <Legend items={[{ name: 'Dashboard → assigned (median h)', tone: 0 }, { name: 'Assigned → first call (median h)', tone: 1 }]} />
         <Bars
           max={Math.max(1, ...cityRows.slice(1).flatMap((r) => [r.med_assign_h || 0, r.med_touch_h || 0]))}
@@ -83,8 +82,7 @@ export default function DirectFunnel({ leads }) {
         ]} />
       </Section>
 
-      <Section id="di-rm" title="2 · Time to first call and to connection, by team member"
-        lede="Counts leads assigned to each person in the period, timed from when they received the lead. A first call is the person's first stage change or note on the lead. A connection is their first move to qualified, follow-up, visit or later, or a rejection as sold, not interested or future prospect. Green means faster than the team median and red means slower.">
+      <Section id="di-rm" title="2 · Time to first call and to connection, by team member">
         <Table rows={rmRows} rowKey="rm" totalKey="Team" cols={[
           { key: 'rm', label: 'Team member' }, { key: 'assigned', label: 'Leads assigned', fmt: fmtN },
           { key: 'called_pct', label: '% called', fmt: fmtP }, { key: 'med_touch_h', label: 'Median h to first call', fmt: fmtH },
@@ -94,7 +92,7 @@ export default function DirectFunnel({ leads }) {
           { key: 'avg_cnr', label: 'Avg "call not received" marks', fmt: (v) => (v == null ? '—' : v.toFixed(2)) },
         ]} />
         <div className="an-subhead">
-          <span>Compare a team member with the team, week by week since July (city filter applies)</span>
+          <span>Weekly median hours to first call</span>
           <select className="an-select" value={rm} onChange={(e) => setRm(e.target.value)}>
             <option value="">Pick a team member</option>
             {people.map((n) => <option key={n} value={n}>{n}</option>)}
@@ -111,16 +109,14 @@ export default function DirectFunnel({ leads }) {
         />
       </Section>
 
-      <Section id="di-stage" title="3 · Where leads stand today: stage distribution"
-        lede='The current stage of each lead that entered in the period, as a share of the row. Darker cells are larger shares. Compare each row with the "All" row.'>
+      <Section id="di-stage" title="3 · Where leads stand today: stage distribution">
         <Table rows={stageRows} rowKey="group" totalKey="All" cols={[
           { key: 'group', label: groupLbl }, { key: 'leads', label: 'Leads', fmt: fmtN },
           ...DI.BUCKETS.map(([k, l]) => ({ key: k, label: l, fmt: fmtP, cell: heat })),
         ]} />
       </Section>
 
-      <Section id="di-funnel" title="4 · Lead → connect → visit → conversion"
-        lede="Leads that entered in the period. Converted means token to AMA or onboarded. Recent leads are still moving through, so the last weeks will look lower.">
+      <Section id="di-funnel" title="4 · Lead → connect → visit → conversion">
         <Bars max={fAll.leads || 1} items={[['leads', 'Leads'], ['called', 'Called'], ['connected', 'Connected'], ['visit_scheduled', 'Visit scheduled'], ['visit_done', 'Visit done'], ['converted', 'Converted']]
           .map(([k, l], i, arr) => ({
             label: l, value: fAll[k],
@@ -136,16 +132,6 @@ export default function DirectFunnel({ leads }) {
         ]} />
       </Section>
 
-      <Section id="di-notes" title="How each number is worked out">
-        <ul className="an-notes">
-          <li>Live read of the Direct inventory database, covering leads that entered the dashboard from 1 Jul 2026. Leads marked as deleted are left out. "Last 30/90 days" count back from the newest lead.</li>
-          <li>Posted is the listing's posting date on the portal, which is a date only. Leads from Meta and AI calls have no posting date and are left out of that measure.</li>
-          <li>Assigned is when the lead first went to a named team member. Most leads are assigned automatically the moment they arrive. Leads parked under "Unallocated" count from when they were moved to a person.</li>
-          <li>The team-member section times each lead from its latest assignment, so a reassigned lead counts for the person who holds it now.</li>
-          <li>"Called ≤24 h" counts only leads assigned more than 24 hours ago.</li>
-          <li>The auto-dialer log is almost empty, so calls are inferred from stage changes and notes, not from call records.</li>
-        </ul>
-      </Section>
     </>
   );
 }
