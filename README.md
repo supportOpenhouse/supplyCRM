@@ -3,7 +3,7 @@
 Planned successor to the **CP Inventory Portal** and **Direct Inventory Portal**, built on Direct's stack and conventions
 (Flask + raw SQL + psycopg2 `RealDictCursor`, React 18 + Vite + react-router v6, one `styles.css`, Google OAuth @openhouse.in → JWT).
 
-First module: **Analytics** (leadership: admin + manager) with a toggle between
+First module: **Analytics** (Direct admins only) with a toggle between
 - **CP Behaviour**: live port of `CP Behaviour Analysis.html` (CP portal DB)
 - **Direct Leads**: live port of `Direct Inventory - Lead Funnel and TAT Analysis.html` (Direct app DB)
 

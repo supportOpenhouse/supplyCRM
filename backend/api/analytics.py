@@ -18,8 +18,6 @@ from .auth import require_auth
 
 bp = Blueprint("analytics", __name__, url_prefix="/api/analytics")
 
-LEADERSHIP = ("admin", "manager")
-
 # ponytail: per-worker in-memory cache; move to a table if workers × rebuilds gets costly.
 _cache: dict[str, tuple[float, dict]] = {}
 _lock = threading.Lock()
@@ -56,13 +54,13 @@ def _get(name: str, fresh: bool = False) -> dict:
 
 
 @bp.get("/cp")
-@require_auth(*LEADERSHIP)
+@require_auth("admin")
 def cp():
     return jsonify(_get("cp"))
 
 
 @bp.get("/direct")
-@require_auth(*LEADERSHIP)
+@require_auth("admin")
 def direct():
     return jsonify(_get("direct"))
 

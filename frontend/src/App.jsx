@@ -9,8 +9,6 @@ import Login from './pages/Login.jsx';
 const Analytics = lazy(() => import('./pages/Analytics.jsx'));
 const Profile = lazy(() => import('./pages/Profile.jsx'));
 
-const LEADERSHIP = ['manager']; // admin always passes
-
 function RequireAuth({ children, roles }) {
   const { user, loading } = useAuth();
   const loc = useLocation();
@@ -29,7 +27,7 @@ export default function App() {
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route element={<RequireAuth><Layout /></RequireAuth>}>
-            <Route path="/analytics" element={<RequireAuth roles={LEADERSHIP}><Analytics /></RequireAuth>} />
+            <Route path="/analytics" element={<RequireAuth roles={[]}><Analytics /></RequireAuth>} />
             <Route path="/profile" element={<Profile />} />
           </Route>
           <Route path="*" element={<Navigate to="/analytics" replace />} />

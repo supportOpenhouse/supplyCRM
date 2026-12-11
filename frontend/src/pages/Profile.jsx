@@ -11,8 +11,8 @@ export default function Profile() {
         <div><div className="field-lbl">Role</div><div className="field-val">{user?.role}</div></div>
         <div><div className="field-lbl">Cities</div><div className="field-val">{(user?.cities || []).join(', ') || '—'}</div></div>
       </div>
-      {!['admin', 'manager'].includes(user?.role) && (
-        <p className="muted" style={{ marginTop: 16 }}>Analytics is open to leadership (admins and managers) only.</p>
+      {user?.role !== 'admin' && (
+        <p className="muted" style={{ marginTop: 16 }}>Analytics is open to admins only.</p>
       )}
       <p className="muted" style={{ marginTop: 16 }}>Theme toggle and logout are in the top bar.</p>
     </div>

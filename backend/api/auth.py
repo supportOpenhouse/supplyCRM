@@ -70,8 +70,6 @@ def google_login():
     if not email.endswith("@" + config.ALLOWED_EMAIL_DOMAIN):
         return jsonify({"error": f"only @{config.ALLOWED_EMAIL_DOMAIN} accounts allowed"}), 403
 
-    name = info.get("name") or email.split("@")[0]
-
     conn = get_conn()
     try:
         with conn, conn.cursor() as cur:
@@ -80,33 +78,10 @@ def google_login():
                 (email,),
             )
             user = cur.fetchone()
-            if not user:
-                # Auto-provision unknown users as 'rm' with no city — admin must activate.
-                cur.execute(
-                    """
-                    INSERT INTO users (email, name, role, cities, is_active)
-                    VALUES (%s, %s, 'rm', '{}', FALSE)
-                    RETURNING id, email, name, role, cities, society, micro_market, is_active
-                    """,
-                    (email, name),
-                )
-                user = cur.fetchone()
-                log_activity(
-                    cur,
-                    actor_user_id=user["id"],
-                    actor_email=email,
-                    entity_type="user",
-                    entity_id=str(user["id"]),
-                    action="auto_provision",
-                    metadata={"name": name},
-                )
-                return jsonify({
-                    "error": "account pending activation by admin",
-                    "email": email,
-                }), 403
-
-            if not user["is_active"]:
-                return jsonify({"error": "account disabled"}), 403
+            # Admins only for now. Unknown emails are refused, not auto-provisioned:
+            # `users` is Direct's live table.
+            if not user or not user["is_active"] or user["role"] != "admin":
+                return jsonify({"error": "Supply CRM is open to Direct Inventory admins only"}), 403
 
             log_activity(
                 cur,
@@ -175,8 +150,8 @@ def dev_login():
             user = cur.fetchone()
     finally:
         conn.close()
-    if not user or not user["is_active"]:
-        return jsonify({"error": f"DEV_LOGIN_EMAIL {config.DEV_LOGIN_EMAIL} is not an active user"}), 403
+    if not user or not user["is_active"] or user["role"] != "admin":
+        return jsonify({"error": f"DEV_LOGIN_EMAIL {config.DEV_LOGIN_EMAIL} is not an active admin"}), 403
     return jsonify({"token": _issue_jwt(user), "user": _public_user(user)})
 
 
