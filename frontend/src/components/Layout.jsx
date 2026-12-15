@@ -4,10 +4,10 @@ import { useAuth } from '../contexts/AuthContext.jsx';
 import { useTheme } from '../contexts/ThemeContext.jsx';
 import BusyOverlay from './BusyOverlay.jsx';
 import { isFestive } from '../utils/festive.js';
-import { IconReport, IconSun, IconMoon, IconMenu, IconLogout, IconChevron } from './icons.jsx';
+import { IconHome, IconPipeline, IconReport, IconSun, IconMoon, IconMenu, IconLogout, IconChevron } from './icons.jsx';
 
 // Modules ported from Direct / CP portals get a nav entry + TITLES key here.
-const TITLES = { analytics: 'Analytics', profile: 'My Profile' };
+const TITLES = { pipeline: 'Pipeline', units: 'Units', analytics: 'Analytics', profile: 'My Profile' };
 
 function initials(name, email) {
   const s = (name || (email || '').split('@')[0] || '').trim();
@@ -63,6 +63,9 @@ export default function Layout() {
         </button>
 
         <nav className="sidebar-nav">
+          <div className="sidebar-section-label">Work</div>
+          {navItem({ to: '/pipeline', label: 'Pipeline', Icon: IconPipeline })}
+          {navItem({ to: '/units', label: 'Units', Icon: IconHome })}
           <div className="sidebar-section-label">Insights</div>
           {navItem({ to: '/analytics', label: 'Analytics', Icon: IconReport })}
         </nav>

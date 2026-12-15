@@ -7,12 +7,15 @@ First module: **Analytics** (Direct admins only) with a toggle between
 - **CP Behaviour**: live port of `CP Behaviour Analysis.html` (CP portal DB)
 - **Direct Leads**: live port of `Direct Inventory - Lead Funnel and TAT Analysis.html` (Direct app DB)
 
+**Pipeline · Units · Unit page** (admins, read-only): one row per flat, merged from Direct leads, CP submissions and Forms records.
+The matching and stage rules are at the top of `backend/services/units.py`. The merged list is cached for `UNITS_TTL_MINUTES` (default 10).
+
 ## Data
 | Env | DB | Access |
 |---|---|---|
 | `DATABASE_URL` | Direct Inventory app DB: `users` (login), `inventory`, `activity_log` | read; login writes one `activity_log` row (`metadata.app = 'supplycrm'`) |
 | `CP_DB_URL` | CP Inventory Portal app DB: `submissions`, `submission_events`, `channel_partners` | read-only |
-| `PROPERTIES_DB_URL` | Forms / properties DB | read-only, unused so far |
+| `PROPERTIES_DB_URL` | Forms / properties DB: `properties`, `cp_inventory_status`, `master_societies`, `property_notes`, `activity_logs` | read-only. **Required** for Pipeline and Units |
 
 Results are cached in-process for `ANALYTICS_TTL_HOURS` (default 6). Admins can recompute with **Refresh now**.
 Counting rules are documented at the top of `backend/services/cp_behaviour.py` and `backend/services/direct_funnel.py`.
@@ -26,6 +29,7 @@ cd frontend && npm install && npm run dev  # http://localhost:5174, proxies /api
 
 ## Checks
 ```bash
+.venv/bin/python -m backend.tests.test_units           # flat matching + stage rules
 .venv/bin/python -m backend.tests.test_cp_behaviour   # CP counting rules
 node frontend/scripts/parity-direct.mjs               # Direct maths == original report's maths
 cd frontend && npm run build

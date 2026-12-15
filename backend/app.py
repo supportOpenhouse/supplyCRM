@@ -18,6 +18,7 @@ from flask_cors import CORS
 from . import config
 from .api import analytics as analytics_api
 from .api import auth as auth_api
+from .api import units as units_api
 from .db import get_conn, get_cp_conn
 
 logging.basicConfig(level=getattr(logging, config.LOG_LEVEL, logging.INFO))
@@ -63,6 +64,7 @@ def create_app() -> Flask:
 
     app.register_blueprint(auth_api.bp)
     app.register_blueprint(analytics_api.bp)
+    app.register_blueprint(units_api.bp)
     return app
 
 

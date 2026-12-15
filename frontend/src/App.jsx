@@ -7,6 +7,9 @@ import Toaster from './components/Toaster.jsx';
 import Login from './pages/Login.jsx';
 
 const Analytics = lazy(() => import('./pages/Analytics.jsx'));
+const Pipeline = lazy(() => import('./pages/Pipeline.jsx'));
+const Units = lazy(() => import('./pages/Units.jsx'));
+const UnitPage = lazy(() => import('./pages/UnitPage.jsx'));
 const Profile = lazy(() => import('./pages/Profile.jsx'));
 
 function RequireAuth({ children, roles }) {
@@ -28,6 +31,9 @@ export default function App() {
           <Route path="/login" element={<Login />} />
           <Route element={<RequireAuth><Layout /></RequireAuth>}>
             <Route path="/analytics" element={<RequireAuth roles={[]}><Analytics /></RequireAuth>} />
+            <Route path="/pipeline" element={<RequireAuth roles={[]}><Pipeline /></RequireAuth>} />
+            <Route path="/units" element={<RequireAuth roles={[]}><Units /></RequireAuth>} />
+            <Route path="/units/:ref" element={<RequireAuth roles={[]}><UnitPage /></RequireAuth>} />
             <Route path="/profile" element={<Profile />} />
           </Route>
           <Route path="*" element={<Navigate to="/analytics" replace />} />

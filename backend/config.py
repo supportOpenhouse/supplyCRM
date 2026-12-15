@@ -33,6 +33,8 @@ DEV_LOGIN_EMAIL       = os.environ.get("DEV_LOGIN_EMAIL", "").strip().lower()
 
 # Analytics results are cached in-process this long (leadership reads them weekly).
 ANALYTICS_TTL_HOURS   = float(os.environ.get("ANALYTICS_TTL_HOURS", "6") or 6)
+# The merged flats list (Pipeline / Units) is rebuilt at most this often.
+UNITS_TTL_MINUTES     = float(os.environ.get("UNITS_TTL_MINUTES", "10") or 10)
 
 # CORS
 FRONTEND_ORIGIN       = os.environ.get("FRONTEND_ORIGIN", "http://localhost:5174")

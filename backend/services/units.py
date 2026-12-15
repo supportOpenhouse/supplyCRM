@@ -1,0 +1,316 @@
+"""One row per flat, merged from the three places a flat can live (all read-only):
+
+  D  Direct app DB   `inventory`    a crawled / AI-call / Meta / manual lead
+  C  CP app DB       `submissions`  a channel partner's submission
+  F  Properties DB   `properties`   the Forms record, created when a visit is booked
+
+Records are the same flat when they share city + society + tower + unit, or when the Forms
+record's lead_id names the lead it was booked from. A record without tower and unit stays
+on its own (`partial`): CP seller phones are all '-', so there is nothing else to match on.
+
+Stage rules
+- Once a flat has a Forms record, that record decides everything from the visit onwards.
+  The portals' own visit/offer/closure stages are copies of it and are ignored.
+- A portal record still counts while it is before a visit (a lead put back to Qualified
+  after a cancelled visit is open again).
+- The flat shows the furthest OPEN stage of its records. With none open, the latest closed
+  record decides: 'future' (price / future prospect) or 'lost'.
+"""
+from __future__ import annotations
+
+import re
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, time, timedelta, timezone
+
+from ..db import get_conn, get_cp_conn, get_props_conn
+
+IST = timezone(timedelta(hours=5, minutes=30))
+STAGES = ("New", "Contacted", "Qualified", "Visit scheduled", "Visit done", "Negotiation", "Token", "AMA", "Handover", "Listed")
+RANK = {s: i for i, s in enumerate(STAGES)}
+FUTURE, LOST = "Future prospect", "Lost"
+PRE_VISIT = RANK["Qualified"]
+OH_AREA_TOLERANCE = 50       # sqft, same as the CP portal's price match
+ASK_CONFLICT = 0.10          # asks further apart than this are flagged
+ASK_WINDOW = timedelta(days=90)
+
+# Closure Tracker status (cp_inventory_status.supply_status) → (stage, detail)
+FORMS_STAGE = {
+    "Visit Scheduled": ("Visit scheduled", None), "Visit Completed": ("Visit done", None),
+    "Negotiation": ("Negotiation", None), "Followup": ("Negotiation", "Follow-up"),
+    "Token Requested": ("Token", "Token requested"), "Token Transferred": ("Token", "Token paid"),
+    "AMA Req": ("AMA", "AMA requested"), "AMA Signed": ("AMA", "AMA signed"),
+    "Key Handover": ("Handover", None), "Listed": ("Listed", None),
+    "Future Prospect": (FUTURE, None), "Price High": (FUTURE, "Price high"),
+}
+DIRECT_STAGE = {
+    "lead": ("New", None), "active": ("Contacted", None), "call_not_received": ("Contacted", "Call not received"),
+    "qualified": ("Qualified", None), "follow_up": ("Qualified", "Follow-up"),
+    "visit_scheduled": ("Visit scheduled", None), "visit_completed": ("Visit done", None),
+    "pipeline": ("Negotiation", None), "offer_given": ("Negotiation", None),
+    "token_to_ama": ("Token", "Token to AMA"), "onboarded": ("Handover", "Onboarded"),
+}
+CP_STAGE = {
+    "Submitted": ("New", None), "Unapproved": ("New", "Needs approval"), "Visit Requested": ("Qualified", "Visit requested"),
+    "Visit Scheduled": ("Visit scheduled", None), "Visit Completed": ("Visit done", None), "Offer": ("Negotiation", None),
+    "Price Rejected": (FUTURE, None),
+}
+DUP_REASONS = {"Duplicacy", "Duplicate Rejected"}
+LEAD_SOURCE = {"ai_call": "AI call", "meta": "Meta"}
+
+DIRECT_SQL = """
+SELECT i.oh_id, i.city, i.society, i.tower, i.unit_no, i.bedrooms, i.area_sqft, i.floor, i.price, i.seller_name,
+       i.seller_phone, i.stage, i.stage_reason, i.follow_up_at, i.created_at, i.lead_source, u.name AS owner, s.at AS stage_at
+FROM inventory i
+LEFT JOIN users u ON u.id = i.assigned_rm_ids[1]
+LEFT JOIN (SELECT entity_id, max(created_at) AS at FROM activity_log
+           WHERE entity_type = 'inventory' AND field = 'stage' GROUP BY 1) s ON s.entity_id = i.oh_id
+WHERE NOT i.consider_deleted AND i.oh_id IS NOT NULL"""
+PRICE_SQL = "SELECT city, society, area_sqft, acq_price FROM oh_pricing WHERE acq_price IS NOT NULL AND area_sqft IS NOT NULL"
+CP_SQL = """
+SELECT s.id, s.public_id, COALESCE(s.city, ci.name) AS city, COALESCE(NULLIF(s.society, ''), s.society_name) AS society,
+       s.tower, s.unit_no, s.bhk, s.sqft, s.floor, s.asking_price, s.status, s.status_reason, s.submitted_at,
+       cp.cp_code, cp.name AS cp_name, cp.phone AS cp_phone, r.name AS owner, e.at AS stage_at
+FROM submissions s
+JOIN channel_partners cp ON cp.id = s.cp_id
+LEFT JOIN cities ci ON ci.id = s.city_id
+LEFT JOIN rms r ON r.id = COALESCE(s.listing_rm_id, cp.rm_id)
+LEFT JOIN (SELECT submission_id, max(created_at) AS at FROM submission_events
+           WHERE to_status IS NOT NULL GROUP BY 1) e ON e.submission_id = s.id
+WHERE s.deleted_at IS NULL"""
+FORMS_SQL = """
+SELECT p.uid, p.lead_id, p.source, p.city, p.society_name AS society, p.tower_no AS tower, p.unit_no, p.configuration,
+       p.area_sqft, p.floor, p.demand_price, p.offer_price, p.contact_no, p.owner_broker_name, p.assigned_by, p.field_exec,
+       p.schedule_date, p.schedule_time, p.followup_dates, p.created_at, p.schedule_submitted_at, p.visit_submitted_at,
+       p.token_submitted_at, p.token_deal_submitted_at, p.ama_submitted_at, p.pending_request_submitted_at,
+       p.final_submitted_at, p.listing_submitted_at, p.status_override_at, p.token_approval, s.supply_status
+FROM properties p LEFT JOIN cp_inventory_status s USING (uid)
+WHERE p.replicated IS NOT TRUE"""
+SOCIETY_SQL = "SELECT city, society_name, micro_market, category FROM master_societies"
+
+
+# ── normalising ──────────────────────────────────────────────────────
+
+_BLANK = {"", "na", "none", "null", "nil", "unknown", "x", "xx", "xxx", "0", "00", "000"}
+
+
+def norm(v) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(v or "").lower())
+
+
+def clean(v) -> str:
+    """Display value, or '' for placeholders such as '-', 'NA' and '0'."""
+    s = str(v or "").strip()
+    return "" if norm(s) in _BLANK else s
+
+
+def bucket(city) -> str:
+    """Noida and Greater Noida are one market: the portals file the same society under either."""
+    return "Noida" if "noida" in (city or "").lower() else (city or "").strip().title()
+
+
+def unit_key(city, society, tower, unit):
+    """(city, society, tower, unit) or None when tower or unit is missing."""
+    t, u = norm(clean(tower)), norm(clean(unit))
+    t = re.sub(r"^(tower|block)(?=.)", "", t)
+    if t and not t.isdigit() and u.startswith(t) and u[len(t):].isdigit():
+        u = u[len(t):]                      # unit typed as 'A404' in tower A
+    t, u = t.lstrip("0"), u.lstrip("0")
+    return (bucket(city), norm(society), t, u) if t and u and norm(society) else None
+
+
+def phone10(v) -> str:
+    d = re.sub(r"\D", "", str(v or ""))
+    return d[-10:] if len(d) >= 10 else ""
+
+
+def rupees(lakhs):
+    """Forms keeps prices in lakhs; a few rows were typed in rupees."""
+    m = re.match(r"\s*(\d+(?:\.\d+)?)", str(lakhs if lakhs is not None else ""))
+    v = float(m.group(1)) if m else 0
+    return None if v <= 0 else round(v) if v >= 100_000 else round(v * 100_000)
+
+
+def bhk(v) -> str | None:
+    m = re.search(r"\d+(?:\.\d+)?", str(v if v is not None else ""))
+    return f"{float(m.group()):g}" if m and float(m.group()) else None
+
+
+def aware(v):
+    if isinstance(v, datetime):
+        return v if v.tzinfo else v.replace(tzinfo=timezone.utc)
+    return datetime.combine(v, time(), IST) if isinstance(v, date) else None
+
+
+def current_follow_up(history):
+    """The latest entry of followup_dates; an entry with a blank date clears it."""
+    last = history[-1].get("date") if isinstance(history, list) and history else None
+    try:
+        return date.fromisoformat(str(last)[:10]) if last else None
+    except ValueError:
+        return None
+
+
+# ── the three record shapes → one ────────────────────────────────────
+
+def _forms_stage_at(r, stage):
+    at = {"Visit scheduled": r["schedule_submitted_at"], "Visit done": r["visit_submitted_at"],
+          "Token": r["token_deal_submitted_at"] if r["supply_status"] == "Token Transferred" else r["token_submitted_at"],
+          "AMA": r["pending_request_submitted_at"] if r["supply_status"] == "AMA Signed" else r["ama_submitted_at"],
+          "Handover": r["final_submitted_at"], "Listed": r["listing_submitted_at"]}.get(stage)
+    return aware(at or r["status_override_at"] or r["created_at"])
+
+
+def from_direct(r) -> dict:
+    stage, detail = DIRECT_STAGE.get(r["stage"], (LOST, None))
+    reason = (r["stage_reason"] or r["stage"] or "").replace("_", " ")
+    if stage == LOST:
+        stage, detail = (FUTURE, None) if r["stage_reason"] == "future_prospect" else (LOST, reason.capitalize())
+    return {"kind": "D", "ref": r["oh_id"], "lead_id": None, "city": r["city"], "society": r["society"],
+            "tower": clean(r["tower"]), "unit": clean(r["unit_no"]), "bhk": bhk(r["bedrooms"]), "area": r["area_sqft"],
+            "floor": clean(r["floor"]), "ask": r["price"], "offer": None, "stage": stage, "detail": detail,
+            "stage_at": aware(r["stage_at"] or r["created_at"]), "at": aware(r["created_at"]),
+            "owner": r["owner"], "follow_up": r["follow_up_at"], "channel": LEAD_SOURCE.get(r["lead_source"], "Direct"),
+            "seller": r["seller_name"], "phone": phone10(r["seller_phone"]), "dup": r["stage_reason"] == "invalid_duplicate"}
+
+
+def from_cp(r) -> dict:
+    if r["status"] == "Closure":
+        stage, detail = FORMS_STAGE.get(r["status_reason"], ("Token", None))
+    else:
+        stage, detail = CP_STAGE.get(r["status"], (LOST, r["status_reason"] or r["status"]))
+    return {"kind": "C", "ref": r["public_id"] or f"S{r['id']}", "lead_id": None, "sub_id": r["id"], "city": r["city"],
+            "society": r["society"], "tower": clean(r["tower"]), "unit": clean(r["unit_no"]), "bhk": bhk(r["bhk"]),
+            "area": r["sqft"], "floor": clean(r["floor"]), "ask": r["asking_price"], "offer": None, "stage": stage,
+            "detail": detail, "stage_at": aware(r["stage_at"] or r["submitted_at"]), "at": aware(r["submitted_at"]),
+            "owner": r["owner"], "follow_up": None, "channel": "CP", "cp_code": r["cp_code"], "cp_name": r["cp_name"],
+            "cp_phone": phone10(r["cp_phone"]), "seller": None, "phone": "",
+            "dup": r["status"] == "Rejected" and r["status_reason"] in DUP_REASONS}
+
+
+def from_forms(r) -> dict:
+    status = r["supply_status"] or ""
+    stage, detail = FORMS_STAGE.get(status, (LOST, status or None))
+    if status == "Token Requested":
+        detail = {"approved": "Token approved", "not_approved": "Token not approved"}.get(r["token_approval"], "Approval pending")
+    return {"kind": "F", "ref": r["uid"], "lead_id": r["lead_id"], "city": r["city"], "society": r["society"],
+            "tower": clean(r["tower"]), "unit": clean(r["unit_no"]), "bhk": bhk(r["configuration"]), "area": r["area_sqft"],
+            "floor": clean(r["floor"]), "ask": rupees(r["demand_price"]), "offer": rupees(r["offer_price"]),
+            "stage": stage, "detail": detail, "stage_at": _forms_stage_at(r, stage), "at": aware(r["created_at"]),
+            "owner": r["assigned_by"], "follow_up": current_follow_up(r["followup_dates"]),
+            "channel": "CP" if r["source"] == "CP" else "Direct", "seller": r["owner_broker_name"], "phone": phone10(r["contact_no"]),
+            "visit_date": r["schedule_date"], "visit_time": r["schedule_time"], "field_exec": r["field_exec"], "dup": status == "Duplicacy"}
+
+
+# ── merging ──────────────────────────────────────────────────────────
+
+def group(records: list[dict]) -> list[list[dict]]:
+    """Union records that share a unit key or a Forms → lead link."""
+    parent = list(range(len(records)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    by_ref = {r["ref"]: i for i, r in enumerate(records) if r["kind"] != "F"}
+    by_key = {}
+    for i, r in enumerate(records):
+        links = [by_key.setdefault(k, i)] if (k := unit_key(r["city"], r["society"], r["tower"], r["unit"])) else []
+        if r["lead_id"] in by_ref:
+            links.append(by_ref[r["lead_id"]])
+        for j in links:
+            parent[find(i)] = find(j)
+    out = defaultdict(list)
+    for i, r in enumerate(records):
+        out[find(i)].append(r)
+    return list(out.values())
+
+
+def merge(recs: list[dict], societies: dict, prices: dict, now: datetime) -> dict:
+    """One flat from its records (see the module docstring for the stage rules)."""
+    has_forms = any(r["kind"] == "F" for r in recs)
+    newest = lambda r: r["stage_at"] or r["at"] or datetime.min.replace(tzinfo=timezone.utc)
+    open_ = [r for r in recs if r["stage"] in RANK and (r["kind"] == "F" or not has_forms or RANK[r["stage"]] <= PRE_VISIT)]
+    if open_:
+        lead = max(open_, key=lambda r: (RANK[r["stage"]], newest(r)))
+    else:
+        closed = [r for r in recs if r["stage"] not in RANK]
+        # A duplicate says nothing about the flat itself unless it is all we have.
+        lead = max([r for r in closed if not r["dup"]] or closed or recs, key=newest)
+    state = "open" if open_ else "future" if lead["stage"] == FUTURE else "lost"
+
+    newest_first = [lead] + sorted((r for r in recs if r is not lead), key=newest, reverse=True)
+    first = lambda f: next((r[f] for r in newest_first if r.get(f)), None)
+    where = next((r for r in newest_first if r["tower"] and r["unit"]), lead)
+    soc = societies.get((bucket(lead["city"]), norm(lead["society"])), {})
+    area = first("area")
+    best = min(prices.get((bucket(lead["city"]), norm(lead["society"])), []), key=lambda p: abs(p[0] - area), default=None) if area else None
+    oh = best[1] if best and abs(best[0] - area) <= OH_AREA_TOLERANCE else None
+
+    cps = sorted((r for r in recs if r["kind"] == "C"), key=lambda r: r["at"] or now)
+    asks = [r["ask"] for r in recs if r["kind"] != "F" and r["ask"] and r["at"] and now - r["at"] <= ASK_WINDOW]
+    visit = next((r for r in newest_first if r["kind"] == "F"), None)
+    # Follow-ups chase a seller. From Token on, the last one is left over from the negotiation;
+    # while a visit is booked, the visit date is the next step.
+    chasing = state == "open" and lead["stage"] != "Visit scheduled" and RANK[lead["stage"]] <= RANK["Negotiation"]
+    follow = lead["follow_up"] if chasing else None
+    # A Forms record repeats its lead's source, so it only speaks when no lead is linked.
+    origin = [r for r in recs if r["kind"] != "F"] or recs
+    channels = sorted({r["channel"] for r in origin} - {"CP"})
+    opened = min((r["at"] for r in recs if r["at"]), default=None)
+    partial = not (where["tower"] and where["unit"])
+    return {
+        "id": next((r["ref"] for r in newest_first if r["kind"] == "F"), lead["ref"]),
+        "society": soc.get("name") or lead["society"], "tower": where["tower"], "unit": where["unit"], "partial": partial,
+        "city": bucket(lead["city"]), "micro_market": soc.get("micro_market"), "tier": soc.get("tier"),
+        "bhk": first("bhk"), "area": area, "floor": first("floor"),
+        "state": state, "stage": lead["stage"], "detail": lead["detail"], "stage_at": lead["stage_at"], "opened_at": opened,
+        "channels": channels, "cp_count": len({r["cp_code"] for r in cps}) or int(not channels),
+        "cp_code": cps[0]["cp_code"] if cps else None,
+        "owner": (lead["owner"] or "").strip() or "Unallocated",
+        "ask": first("ask"), "oh_price": oh, "offer": visit["offer"] if visit else None,
+        "ask_conflict": len(asks) > 1 and max(asks) > min(asks) * (1 + ASK_CONFLICT),
+        "follow_up": follow,
+        "visit_date": visit["visit_date"] if visit else None, "visit_time": visit["visit_time"] if visit else None,
+        "seller": first("seller"), "phone": first("phone"),
+        "records": sorted(recs, key=lambda r: r["at"] or now),
+    }
+
+
+# ── loading ──────────────────────────────────────────────────────────
+
+def _fetch(get, *sqls):
+    conn = get()
+    try:
+        with conn.cursor() as cur:
+            out = []
+            for s in sqls:
+                cur.execute(s)
+                out.append(cur.fetchall())
+            return out
+    finally:
+        conn.close()
+
+
+def build() -> dict:
+    """{"units": [...], "by_ref": {any OH-ID / CP id / Forms uid (upper) → unit}}"""
+    with ThreadPoolExecutor(3) as pool:
+        d = pool.submit(_fetch, get_conn, DIRECT_SQL, PRICE_SQL)
+        c = pool.submit(_fetch, get_cp_conn, CP_SQL)
+        f = pool.submit(_fetch, get_props_conn, FORMS_SQL, SOCIETY_SQL)
+        (direct, price_rows), (subs,), (forms, society_rows) = d.result(), c.result(), f.result()
+    societies = {(bucket(s["city"]), norm(s["society_name"])): {
+        "name": s["society_name"], "micro_market": s["micro_market"], "tier": s["category"]} for s in society_rows}
+    prices = defaultdict(list)
+    for p in price_rows:
+        prices[(bucket(p["city"]), norm(p["society"]))].append((p["area_sqft"], p["acq_price"]))
+    now = datetime.now(timezone.utc)
+    records = [from_direct(r) for r in direct] + [from_cp(r) for r in subs] + [from_forms(r) for r in forms]
+    units = [merge(g, societies, prices, now) for g in group(records)]
+    for u in units:
+        u["hay"] = " ".join(str(x) for x in (
+            u["society"], f"{u['tower']}-{u['unit']}", u["tower"], u["unit"], u["phone"], u["seller"], u["owner"],
+            *(r["ref"] for r in u["records"]), *(r.get("cp_code") for r in u["records"]), *(r.get("cp_name") for r in u["records"])) if x).lower()
+    return {"units": units, "by_ref": {r["ref"].upper(): u for u in units for r in u["records"]}, "as_of": now}
