@@ -82,7 +82,13 @@ def test_prices_and_flags():
     assert not one(rec("C", "C1", "New"), rec("C", "C2", "New", ask=12_000_000, days=200))["ask_conflict"]
 
 
+def test_test_records_are_dropped():
+    recs = [rec("D", "real", "New"), rec("F", "t1", "Token", tower="TEST"), rec("F", "t2", "Token", lead_id="test"), rec("C", "t3", "New", owner="Test Sahaj"),
+            rec("F", "t4", "Visit scheduled", lead_id="t3"), rec("F", "ok", "Token", lead_id="real", owner="Testa")]
+    assert [r["ref"] for r in u.without_tests(recs)] == ["real", "ok"]
+
+
 if __name__ == "__main__":
-    for f in (test_normalising, test_grouping, test_stage_rules, test_linked_source, test_prices_and_flags):
+    for f in (test_normalising, test_test_records_are_dropped, test_grouping, test_stage_rules, test_linked_source, test_prices_and_flags):
         f()
     print("ok")

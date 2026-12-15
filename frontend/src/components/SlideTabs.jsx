@@ -24,7 +24,7 @@ export default function SlideTabs({ className = '', activeSelector = '.tab-activ
       if (!active) { setThumb((p) => (p.ready ? { ...p, ready: false } : p)); return; }
       const c = el.getBoundingClientRect();
       const b = active.getBoundingClientRect();
-      const left = b.left - c.left;
+      const left = b.left - c.left + el.scrollLeft;   // the strip may be scrolled on phones
       const width = b.width;
       setThumb((p) => (p.left === left && p.width === width && p.ready ? p : { left, width, ready: true }));
     };

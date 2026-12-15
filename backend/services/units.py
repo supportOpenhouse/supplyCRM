@@ -84,7 +84,7 @@ LEFT JOIN (SELECT submission_id, max(created_at) AS at FROM submission_events
 WHERE s.deleted_at IS NULL"""
 FORMS_SQL = """
 SELECT p.uid, p.lead_id, p.source, p.city, p.society_name AS society, p.tower_no AS tower, p.unit_no, p.configuration,
-       p.area_sqft, p.floor, p.demand_price, p.offer_price, p.contact_no, p.owner_broker_name, p.assigned_by, p.field_exec,
+       p.area_sqft, p.floor, p.demand_price, p.offer_price, p.guaranteed_sale_price, p.contact_no, p.owner_broker_name, p.assigned_by, p.field_exec,
        p.schedule_date, p.schedule_time, p.followup_dates, p.created_at, p.schedule_submitted_at, p.visit_submitted_at,
        p.token_submitted_at, p.token_deal_submitted_at, p.ama_submitted_at, p.pending_request_submitted_at,
        p.final_submitted_at, p.listing_submitted_at, p.status_override_at, p.token_approval, p.visit_date_history, p.cancel_reason, s.supply_status
@@ -211,6 +211,7 @@ def from_forms(r) -> dict:
             "visit_date": r["schedule_date"], "visit_time": r["schedule_time"],
             "field_exec": (r["field_exec"] or "").strip() or None, "booked_at": aware(r["schedule_submitted_at"]),
             "done_at": aware(r["visit_submitted_at"]), "token_at": aware(r["token_submitted_at"]),
+            "signed_at": aware(r["pending_request_submitted_at"]), "sale_price": rupees(r["guaranteed_sale_price"]),
             "moved": len((r["visit_date_history"] or {}).get("reschedules") or []), "cancel_reason": r["cancel_reason"], "dup": status == "Duplicacy"}
 
 
@@ -221,6 +222,14 @@ def linked_source(visit: dict | None, recs: list[dict]) -> dict | None:
         return None
     src = next((r for r in recs if r["kind"] != "F" and r["ref"] == visit["lead_id"]), None)
     return {"visit": visit["ref"], "ref": src and src["ref"], "kind": src and src["channel"], "cp_code": src and src.get("cp_code")}
+
+
+def without_tests(records: list[dict]) -> list[dict]:
+    """Drop the records we make when testing the portals: tower or unit 'Test…', lead ID 'test', the 'Test …' RM,
+    and any Forms record booked from one of those."""
+    is_test = lambda r: any(str(r[k] or "").strip().lower().startswith("test") for k in ("tower", "unit", "lead_id")) or (r["owner"] or "").lower().startswith("test ")
+    tests = {r["ref"] for r in records if is_test(r)}
+    return [r for r in records if r["ref"] not in tests and r["lead_id"] not in tests]
 
 
 # ── merging ──────────────────────────────────────────────────────────
@@ -334,7 +343,7 @@ def fetch() -> dict:
     for p in price_rows:
         prices[(bucket(p["city"]), norm(p["society"]))].append((p["area_sqft"], p["acq_price"]))
     return {
-        "records": [from_direct(r) for r in direct] + [from_cp(r) for r in subs] + [from_forms(r) for r in forms], "prices": prices,
+        "records": without_tests([from_direct(r) for r in direct] + [from_cp(r) for r in subs] + [from_forms(r) for r in forms]), "prices": prices,
         "societies": {(bucket(s["city"]), norm(s["society_name"])): {
             "name": s["society_name"], "micro_market": s["micro_market"], "tier": s["category"]} for s in society_rows},
         "as_of": datetime.now(timezone.utc)}

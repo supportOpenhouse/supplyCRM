@@ -6,6 +6,8 @@ import Layout from './components/Layout.jsx';
 import Toaster from './components/Toaster.jsx';
 import Login from './pages/Login.jsx';
 
+const Home = lazy(() => import('./pages/Home.jsx'));
+const Performance = lazy(() => import('./pages/Performance.jsx'));
 const Analytics = lazy(() => import('./pages/Analytics.jsx'));
 const Pipeline = lazy(() => import('./pages/Pipeline.jsx'));
 const Units = lazy(() => import('./pages/Units.jsx'));
@@ -35,6 +37,8 @@ export default function App() {
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route element={<RequireAuth><Layout /></RequireAuth>}>
+            <Route path="/home" element={<RequireAuth roles={[]}><Home /></RequireAuth>} />
+            <Route path="/performance" element={<RequireAuth roles={[]}><Performance /></RequireAuth>} />
             <Route path="/analytics" element={<RequireAuth roles={[]}><Analytics /></RequireAuth>} />
             <Route path="/pipeline" element={<RequireAuth roles={[]}><Pipeline /></RequireAuth>} />
             <Route path="/units" element={<RequireAuth roles={[]}><Units /></RequireAuth>} />
@@ -46,7 +50,7 @@ export default function App() {
             <Route path="/partners/:code" element={<RequireAuth roles={[]}><PartnerPage /></RequireAuth>} />
             <Route path="/profile" element={<Profile />} />
           </Route>
-          <Route path="*" element={<Navigate to="/analytics" replace />} />
+          <Route path="*" element={<Navigate to="/home" replace />} />
         </Routes>
       </Suspense>
     </>

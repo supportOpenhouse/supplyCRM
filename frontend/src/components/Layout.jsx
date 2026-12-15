@@ -4,10 +4,10 @@ import { useAuth } from '../contexts/AuthContext.jsx';
 import { useTheme } from '../contexts/ThemeContext.jsx';
 import BusyOverlay from './BusyOverlay.jsx';
 import { isFestive } from '../utils/festive.js';
-import { IconHome, IconPipeline, IconVisit, IconQualified, IconToken, IconUsers, IconReport, IconSun, IconMoon, IconMenu, IconLogout, IconChevron } from './icons.jsx';
+import { IconHome, IconPipeline, IconVisit, IconQualified, IconToken, IconUsers, IconTicketTag, IconTasks, IconReport, IconSun, IconMoon, IconMenu, IconLogout, IconChevron } from './icons.jsx';
 
 // Modules ported from Direct / CP portals get a nav entry + TITLES key here.
-const TITLES = { pipeline: 'Pipeline', units: 'Units', visits: 'Visits', 'match-review': 'Match review', approvals: 'Approvals', partners: 'Channel partners', analytics: 'Analytics', profile: 'My Profile' };
+const TITLES = { home: 'Home', pipeline: 'Pipeline', units: 'Units', visits: 'Visits', 'match-review': 'Match review', approvals: 'Approvals', partners: 'Channel partners', performance: 'Performance', analytics: 'Analytics', profile: 'My Profile' };
 
 function initials(name, email) {
   const s = (name || (email || '').split('@')[0] || '').trim();
@@ -67,13 +67,15 @@ export default function Layout() {
 
         <nav className="sidebar-nav">
           <div className="sidebar-section-label">Work</div>
+          {navItem({ to: '/home', label: 'Home', Icon: IconHome })}
           {navItem({ to: '/pipeline', label: 'Pipeline', Icon: IconPipeline })}
-          {navItem({ to: '/units', label: 'Units', Icon: IconHome })}
+          {navItem({ to: '/units', label: 'Units', Icon: IconTicketTag })}
           {navItem({ to: '/visits', label: 'Visits', Icon: IconVisit })}
           {navItem({ to: '/match-review', label: 'Match review', Icon: IconQualified })}
           <div className="sidebar-section-label">Close</div>
           {navItem({ to: '/approvals', label: 'Approvals', Icon: IconToken })}
           <div className="sidebar-section-label">Insights</div>
+          {navItem({ to: '/performance', label: 'Performance', Icon: IconTasks })}
           {navItem({ to: '/partners', label: 'Channel partners', Icon: IconUsers })}
           {navItem({ to: '/analytics', label: 'Analytics', Icon: IconReport })}
         </nav>

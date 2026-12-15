@@ -7,6 +7,8 @@ First module: **Analytics** (Direct admins only) with a toggle between
 - **CP Behaviour**: live port of `CP Behaviour Analysis.html` (CP portal DB)
 - **Direct Leads**: live port of `Direct Inventory - Lead Funnel and TAT Analysis.html` (Direct app DB)
 
+**Home** (admins, read-only, the landing page): open flats by stage, today's work, what needs attention, and this month by source (`backend/services/home.py`).
+
 **Pipeline · Units · Unit page** (admins, read-only): one row per flat, merged from Direct leads, CP submissions and Forms records.
 The matching and stage rules are at the top of `backend/services/units.py`. The merged list is cached for `UNITS_TTL_MINUTES` (default 10).
 
@@ -15,6 +17,8 @@ The matching and stage rules are at the top of `backend/services/units.py`. The 
 **Match review** (admins): pairs that are probably one flat (`backend/services/matches.py`). Answers are saved in `supplycrm_match_decisions` and change how the CRM merges flats; the portals' own tables are not touched.
 
 **Approvals** (admins, read-only): token requests and what was decided on them. Tokens are approved in the Supply Closure Tracker, not here.
+
+**Performance** (admins, read-only): visits, tokens requested, signed AMAs and token value by city, micro market and person, one month against the one before (`backend/services/performance.py`).
 
 **Channel partners** (admins, read-only): every CP with what they sent, what came of it and the last call (`backend/services/partners.py`), plus a page per partner.
 
@@ -41,6 +45,8 @@ cd frontend && npm install && npm run dev  # http://localhost:5174, proxies /api
 .venv/bin/python -m backend.tests.test_units           # flat matching + stage rules
 .venv/bin/python -m backend.tests.test_partners        # what counts as a partner's
 .venv/bin/python -m backend.tests.test_approvals       # token request lists
+.venv/bin/python -m backend.tests.test_home           # month comparison and today's lists
+.venv/bin/python -m backend.tests.test_performance    # months, people and places
 .venv/bin/python -m backend.tests.test_matches         # match finder
 .venv/bin/python -m backend.tests.test_visits          # visit status, week grid, completion
 .venv/bin/python -m backend.tests.test_cp_behaviour   # CP counting rules
