@@ -20,6 +20,7 @@ DATABASE_URL          = os.environ.get("DATABASE_URL", "")
 PROPERTIES_DB_URL     = os.environ.get("PROPERTIES_DB_URL", "")
 CP_DB_URL             = os.environ.get("CP_DB_URL", "")
 MEETINGS_DATABASE_URL = os.environ.get("MEETINGS_DATABASE_URL", "")   # phone calls to partners
+TMD_DATABASE_URL      = os.environ.get("TMD_DATABASE_URL", "")        # Transaction Management: CP payments
 
 # Auth
 JWT_SECRET            = os.environ.get("JWT_SECRET", "")

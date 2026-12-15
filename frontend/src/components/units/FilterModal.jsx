@@ -9,7 +9,7 @@ import { useModalExit } from '../../utils/useModalExit.js';
      { type: 'pick',  key, label, options, placeholder }        multi-select
      { type: 'pills', key, label, options: [[value, label]], many?, fallback? }
      { type: 'range', keys: [a, b], label, input?, when?(form) }
-   `options` may name a key of the JSON at optionsUrl. `fallback` is the pill shown on when nothing is picked. */
+   `options` may name a key of the JSON at optionsUrl (leave it out when no field does). `fallback` is the pill shown on when nothing is picked. */
 const keysOf = (f) => f.keys || [f.key];
 const isList = (f) => f.type === 'pick' || f.many;
 export const filterKeys = (fields) => fields.flatMap(keysOf);
@@ -25,6 +25,7 @@ export default function FilterModal({ params, fields, optionsUrl, onApply, onClo
   const [form, setForm] = useState(() => read(params, fields));
   const [opts, setOpts] = useState(null);
   useEffect(() => {
+    if (!optionsUrl) return undefined;
     let alive = true;
     api.get(optionsUrl).then((r) => alive && setOpts(r)).catch(() => alive && setOpts({}));
     return () => { alive = false; };

@@ -2172,3 +2172,6 @@ button.cpm-item { width: 100%; text-align: left; font: inherit; color: inherit; 
   .pf-month { flex: 0 0 118px; }
   .pf-kpis { grid-template-columns: 1fr 1fr; }
 }
+
+/* ── cp payouts ───────────────────────────────────────────────────────── */
+.po-box { width: 148px; padding-left: 8px; padding-right: 8px; }

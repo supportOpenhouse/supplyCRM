@@ -22,6 +22,7 @@ from .api import auth as auth_api
 from .api import home as home_api
 from .api import matches as matches_api
 from .api import partners as partners_api
+from .api import payouts as payouts_api
 from .api import performance as performance_api
 from .api import units as units_api
 from .api import visits as visits_api
@@ -76,6 +77,7 @@ def create_app() -> Flask:
     app.register_blueprint(matches_api.bp)
     app.register_blueprint(approvals_api.bp)
     app.register_blueprint(partners_api.bp)
+    app.register_blueprint(payouts_api.bp)
     app.register_blueprint(performance_api.bp)
     return app
 

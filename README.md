@@ -18,6 +18,8 @@ The matching and stage rules are at the top of `backend/services/units.py`. The 
 
 **Approvals** (admins, read-only): token requests and what was decided on them. Tokens are approved in the Supply Closure Tracker, not here.
 
+**CP payouts** (admins, read-only): what we owe and have paid the partners who brought us flats, by deal or by partner (`backend/services/payouts.py`). Each payout sits at one step: keys pending, bill awaited, bill in approval, to pay, paid. Deals from before 18 Sep 2026 were billed offline and are kept apart. Bills and payments are handled in Transaction Management.
+
 **Performance** (admins, read-only): visits, tokens requested, signed AMAs and token value by city, micro market and person, one month against the one before (`backend/services/performance.py`).
 
 **Channel partners** (admins, read-only): every CP with what they sent, what came of it and the last call (`backend/services/partners.py`), plus a page per partner.
@@ -28,6 +30,7 @@ The matching and stage rules are at the top of `backend/services/units.py`. The 
 | `DATABASE_URL` | Direct Inventory app DB: `users` (login), `inventory`, `activity_log` | read; login writes one `activity_log` row (`metadata.app = 'supplycrm'`). This app's own tables live here too, all named `supplycrm_*`: run `backend/migrations/*.sql` |
 | `CP_DB_URL` | CP Inventory Portal app DB: `submissions`, `submission_events`, `channel_partners` | read-only |
 | `MEETINGS_DATABASE_URL` | Openhouse Meetings app DB: `call_history`, `users` | read-only. **Required** for Channel partners |
+| `TMD_DATABASE_URL` | Transaction Management app DB: `deals`, `finance_entries`, `cp_bill_submissions` | read-only. **Required** for CP payouts |
 | `PROPERTIES_DB_URL` | Forms / properties DB: `properties`, `cp_inventory_status`, `master_societies`, `property_notes`, `activity_logs` | read-only. **Required** |
 
 Results are cached in-process for `ANALYTICS_TTL_HOURS` (default 6). Admins can recompute with **Refresh now**.
@@ -47,6 +50,7 @@ cd frontend && npm install && npm run dev  # http://localhost:5174, proxies /api
 .venv/bin/python -m backend.tests.test_approvals       # token request lists
 .venv/bin/python -m backend.tests.test_home           # month comparison and today's lists
 .venv/bin/python -m backend.tests.test_performance    # months, people and places
+.venv/bin/python -m backend.tests.test_payouts        # ledger lines, boxes and partners
 .venv/bin/python -m backend.tests.test_matches         # match finder
 .venv/bin/python -m backend.tests.test_visits          # visit status, week grid, completion
 .venv/bin/python -m backend.tests.test_cp_behaviour   # CP counting rules

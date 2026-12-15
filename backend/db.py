@@ -167,3 +167,10 @@ def get_meetings_conn():
     if not config.MEETINGS_DATABASE_URL:
         raise RuntimeError("MEETINGS_DATABASE_URL is not set")
     return _checkout(config.MEETINGS_DATABASE_URL, maxconn=2, readonly=True)
+
+
+def get_tmd_conn():
+    """READ-ONLY Transaction Management DB (pooled). Never write."""
+    if not config.TMD_DATABASE_URL:
+        raise RuntimeError("TMD_DATABASE_URL is not set")
+    return _checkout(config.TMD_DATABASE_URL, maxconn=2, readonly=True)

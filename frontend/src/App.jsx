@@ -8,6 +8,7 @@ import Login from './pages/Login.jsx';
 
 const Home = lazy(() => import('./pages/Home.jsx'));
 const Performance = lazy(() => import('./pages/Performance.jsx'));
+const Payouts = lazy(() => import('./pages/Payouts.jsx'));
 const Analytics = lazy(() => import('./pages/Analytics.jsx'));
 const Pipeline = lazy(() => import('./pages/Pipeline.jsx'));
 const Units = lazy(() => import('./pages/Units.jsx'));
@@ -46,6 +47,7 @@ export default function App() {
             <Route path="/visits" element={<RequireAuth roles={[]}><Visits /></RequireAuth>} />
             <Route path="/match-review" element={<RequireAuth roles={[]}><MatchReview /></RequireAuth>} />
             <Route path="/approvals" element={<RequireAuth roles={[]}><Approvals /></RequireAuth>} />
+            <Route path="/payouts" element={<RequireAuth roles={[]}><Payouts /></RequireAuth>} />
             <Route path="/partners" element={<RequireAuth roles={[]}><Partners /></RequireAuth>} />
             <Route path="/partners/:code" element={<RequireAuth roles={[]}><PartnerPage /></RequireAuth>} />
             <Route path="/profile" element={<Profile />} />
