@@ -10,10 +10,14 @@ First module: **Analytics** (Direct admins only) with a toggle between
 **Pipeline · Units · Unit page** (admins, read-only): one row per flat, merged from Direct leads, CP submissions and Forms records.
 The matching and stage rules are at the top of `backend/services/units.py`. The merged list is cached for `UNITS_TTL_MINUTES` (default 10).
 
+**Visits** (admins, read-only): week by field exec, today, overdue and completion, derived from the same merged flats (`backend/services/visits.py`).
+
+**Match review** (admins): pairs that are probably one flat (`backend/services/matches.py`). Answers are saved in `supplycrm_match_decisions` and change how the CRM merges flats; the portals' own tables are not touched.
+
 ## Data
 | Env | DB | Access |
 |---|---|---|
-| `DATABASE_URL` | Direct Inventory app DB: `users` (login), `inventory`, `activity_log` | read; login writes one `activity_log` row (`metadata.app = 'supplycrm'`) |
+| `DATABASE_URL` | Direct Inventory app DB: `users` (login), `inventory`, `activity_log` | read; login writes one `activity_log` row (`metadata.app = 'supplycrm'`). This app's own tables live here too, all named `supplycrm_*`: run `backend/migrations/*.sql` |
 | `CP_DB_URL` | CP Inventory Portal app DB: `submissions`, `submission_events`, `channel_partners` | read-only |
 | `PROPERTIES_DB_URL` | Forms / properties DB: `properties`, `cp_inventory_status`, `master_societies`, `property_notes`, `activity_logs` | read-only. **Required** for Pipeline and Units |
 
@@ -30,6 +34,8 @@ cd frontend && npm install && npm run dev  # http://localhost:5174, proxies /api
 ## Checks
 ```bash
 .venv/bin/python -m backend.tests.test_units           # flat matching + stage rules
+.venv/bin/python -m backend.tests.test_matches         # match finder
+.venv/bin/python -m backend.tests.test_visits          # visit status, week grid, completion
 .venv/bin/python -m backend.tests.test_cp_behaviour   # CP counting rules
 node frontend/scripts/parity-direct.mjs               # Direct maths == original report's maths
 cd frontend && npm run build

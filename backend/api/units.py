@@ -15,20 +15,29 @@ from datetime import date, datetime, timedelta, timezone
 from flask import Blueprint, Response, jsonify, request
 
 from .. import config
-from ..services import unit_detail, units as svc
+from ..services import decisions, unit_detail, units as svc
 from .auth import require_auth
 
 bp = Blueprint("units", __name__, url_prefix="/api/units")
 
 PAGE_SIZE = 50
+VERSION_CHECK_SECONDS = 15
 _cache: dict = {}
 _lock = threading.Lock()
 
 
-def _data(fresh: bool = False) -> dict:
+def _data(fresh: bool = False, live_answers: bool = False) -> dict:
+    """The merged flats. Portal data is re-read every UNITS_TTL_MINUTES; match-review answers are
+    picked up within VERSION_CHECK_SECONDS (at once with live_answers), whichever worker saved them."""
     with _lock:
-        if fresh or not _cache or time.time() - _cache["t"] > config.UNITS_TTL_MINUTES * 60:
-            _cache.update(svc.build(), t=time.time())
+        now = time.time()
+        if fresh or not _cache or now - _cache["t"] > config.UNITS_TTL_MINUTES * 60:
+            raw = svc.fetch()
+            _cache.update(raw=raw, t=time.time(), checked=time.time(), **svc.assemble(raw))
+        elif live_answers or now - _cache["checked"] > VERSION_CHECK_SECONDS:
+            _cache["checked"] = now
+            if decisions.version() != _cache["version"]:
+                _cache.update(svc.assemble(_cache["raw"]))
         return dict(_cache)
 
 

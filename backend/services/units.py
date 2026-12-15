@@ -1,8 +1,11 @@
 """One row per flat, merged from the three places a flat can live (all read-only):
 
-  D  Direct app DB   `inventory`    a crawled / AI-call / Meta / manual lead
+  D  Direct app DB   `inventory`    any Direct lead (crawled, AI call, Meta, manual)
   C  CP app DB       `submissions`  a channel partner's submission
   F  Properties DB   `properties`   the Forms record, created when a visit is booked
+
+People can also say two flats are the same, or teach a tower spelling, on Match review
+(services/matches.py finds the pairs, services/decisions.py stores the answers).
 
 Records are the same flat when they share city + society + tower + unit, or when the Forms
 record's lead_id names the lead it was booked from. A record without tower and unit stays
@@ -24,6 +27,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, time, timedelta, timezone
 
 from ..db import get_conn, get_cp_conn, get_props_conn
+from . import decisions
 
 IST = timezone(timedelta(hours=5, minutes=30))
 STAGES = ("New", "Contacted", "Qualified", "Visit scheduled", "Visit done", "Negotiation", "Token", "AMA", "Handover", "Listed")
@@ -56,11 +60,10 @@ CP_STAGE = {
     "Price Rejected": (FUTURE, None),
 }
 DUP_REASONS = {"Duplicacy", "Duplicate Rejected"}
-LEAD_SOURCE = {"ai_call": "AI call", "meta": "Meta"}
 
 DIRECT_SQL = """
 SELECT i.oh_id, i.city, i.society, i.tower, i.unit_no, i.bedrooms, i.area_sqft, i.floor, i.price, i.seller_name,
-       i.seller_phone, i.stage, i.stage_reason, i.follow_up_at, i.created_at, i.lead_source, u.name AS owner, s.at AS stage_at
+       i.seller_phone, i.stage, i.stage_reason, i.follow_up_at, i.created_at, u.name AS owner, s.at AS stage_at
 FROM inventory i
 LEFT JOIN users u ON u.id = i.assigned_rm_ids[1]
 LEFT JOIN (SELECT entity_id, max(created_at) AS at FROM activity_log
@@ -83,7 +86,7 @@ SELECT p.uid, p.lead_id, p.source, p.city, p.society_name AS society, p.tower_no
        p.area_sqft, p.floor, p.demand_price, p.offer_price, p.contact_no, p.owner_broker_name, p.assigned_by, p.field_exec,
        p.schedule_date, p.schedule_time, p.followup_dates, p.created_at, p.schedule_submitted_at, p.visit_submitted_at,
        p.token_submitted_at, p.token_deal_submitted_at, p.ama_submitted_at, p.pending_request_submitted_at,
-       p.final_submitted_at, p.listing_submitted_at, p.status_override_at, p.token_approval, s.supply_status
+       p.final_submitted_at, p.listing_submitted_at, p.status_override_at, p.token_approval, p.visit_date_history, p.cancel_reason, s.supply_status
 FROM properties p LEFT JOIN cp_inventory_status s USING (uid)
 WHERE p.replicated IS NOT TRUE"""
 SOCIETY_SQL = "SELECT city, society_name, micro_market, category FROM master_societies"
@@ -109,10 +112,15 @@ def bucket(city) -> str:
     return "Noida" if "noida" in (city or "").lower() else (city or "").strip().title()
 
 
-def unit_key(city, society, tower, unit):
+def tower_token(v) -> str:
+    return re.sub(r"^(tower|block)(?=.)", "", norm(clean(v)))
+
+
+def unit_key(city, society, tower, unit, aliases: dict | None = None):
     """(city, society, tower, unit) or None when tower or unit is missing."""
-    t, u = norm(clean(tower)), norm(clean(unit))
-    t = re.sub(r"^(tower|block)(?=.)", "", t)
+    t, u = tower_token(tower), norm(clean(unit))
+    if aliases:
+        t = aliases.get((bucket(city), norm(society), t), t)
     if t and not t.isdigit() and u.startswith(t) and u[len(t):].isdigit():
         u = u[len(t):]                      # unit typed as 'A404' in tower A
     t, u = t.lstrip("0"), u.lstrip("0")
@@ -170,7 +178,7 @@ def from_direct(r) -> dict:
             "tower": clean(r["tower"]), "unit": clean(r["unit_no"]), "bhk": bhk(r["bedrooms"]), "area": r["area_sqft"],
             "floor": clean(r["floor"]), "ask": r["price"], "offer": None, "stage": stage, "detail": detail,
             "stage_at": aware(r["stage_at"] or r["created_at"]), "at": aware(r["created_at"]),
-            "owner": r["owner"], "follow_up": r["follow_up_at"], "channel": LEAD_SOURCE.get(r["lead_source"], "Direct"),
+            "owner": r["owner"], "follow_up": r["follow_up_at"], "channel": "Direct",
             "seller": r["seller_name"], "phone": phone10(r["seller_phone"]), "dup": r["stage_reason"] == "invalid_duplicate"}
 
 
@@ -199,13 +207,16 @@ def from_forms(r) -> dict:
             "stage": stage, "detail": detail, "stage_at": _forms_stage_at(r, stage), "at": aware(r["created_at"]),
             "owner": r["assigned_by"], "follow_up": current_follow_up(r["followup_dates"]),
             "channel": "CP" if r["source"] == "CP" else "Direct", "seller": r["owner_broker_name"], "phone": phone10(r["contact_no"]),
-            "visit_date": r["schedule_date"], "visit_time": r["schedule_time"], "field_exec": r["field_exec"], "dup": status == "Duplicacy"}
+            "visit_date": r["schedule_date"], "visit_time": r["schedule_time"],
+            "field_exec": (r["field_exec"] or "").strip() or None, "booked_at": aware(r["schedule_submitted_at"]),
+            "done_at": aware(r["visit_submitted_at"]), "token_at": aware(r["token_submitted_at"]),
+            "moved": len((r["visit_date_history"] or {}).get("reschedules") or []), "cancel_reason": r["cancel_reason"], "dup": status == "Duplicacy"}
 
 
 # ── merging ──────────────────────────────────────────────────────────
 
-def group(records: list[dict]) -> list[list[dict]]:
-    """Union records that share a unit key or a Forms → lead link."""
+def group(records: list[dict], same: list[tuple[str, str]] = (), aliases: dict | None = None) -> list[list[dict]]:
+    """Union records that share a unit key, a Forms → lead link, or a 'same flat' answer."""
     parent = list(range(len(records)))
 
     def find(i):
@@ -217,11 +228,16 @@ def group(records: list[dict]) -> list[list[dict]]:
     by_ref = {r["ref"]: i for i, r in enumerate(records) if r["kind"] != "F"}
     by_key = {}
     for i, r in enumerate(records):
-        links = [by_key.setdefault(k, i)] if (k := unit_key(r["city"], r["society"], r["tower"], r["unit"])) else []
+        links = [by_key.setdefault(k, i)] if (k := unit_key(r["city"], r["society"], r["tower"], r["unit"], aliases)) else []
         if r["lead_id"] in by_ref:
             links.append(by_ref[r["lead_id"]])
         for j in links:
             parent[find(i)] = find(j)
+    if same:
+        every = {r["ref"]: i for i, r in enumerate(records)}
+        for a, b in same:
+            if a in every and b in every:
+                parent[find(every[a])] = find(every[b])
     out = defaultdict(list)
     for i, r in enumerate(records):
         out[find(i)].append(r)
@@ -294,23 +310,33 @@ def _fetch(get, *sqls):
         conn.close()
 
 
-def build() -> dict:
-    """{"units": [...], "by_ref": {any OH-ID / CP id / Forms uid (upper) → unit}}"""
+def fetch() -> dict:
+    """Everything read from the three portals' databases."""
     with ThreadPoolExecutor(3) as pool:
         d = pool.submit(_fetch, get_conn, DIRECT_SQL, PRICE_SQL)
         c = pool.submit(_fetch, get_cp_conn, CP_SQL)
         f = pool.submit(_fetch, get_props_conn, FORMS_SQL, SOCIETY_SQL)
         (direct, price_rows), (subs,), (forms, society_rows) = d.result(), c.result(), f.result()
-    societies = {(bucket(s["city"]), norm(s["society_name"])): {
-        "name": s["society_name"], "micro_market": s["micro_market"], "tier": s["category"]} for s in society_rows}
     prices = defaultdict(list)
     for p in price_rows:
         prices[(bucket(p["city"]), norm(p["society"]))].append((p["area_sqft"], p["acq_price"]))
-    now = datetime.now(timezone.utc)
-    records = [from_direct(r) for r in direct] + [from_cp(r) for r in subs] + [from_forms(r) for r in forms]
-    units = [merge(g, societies, prices, now) for g in group(records)]
+    return {
+        "records": [from_direct(r) for r in direct] + [from_cp(r) for r in subs] + [from_forms(r) for r in forms], "prices": prices,
+        "societies": {(bucket(s["city"]), norm(s["society_name"])): {
+            "name": s["society_name"], "micro_market": s["micro_market"], "tier": s["category"]} for s in society_rows},
+        "as_of": datetime.now(timezone.utc)}
+
+
+def assemble(raw: dict) -> dict:
+    """Merge the fetched records under the current match-review answers (about a second, no portal reads).
+    {"units": [...], "by_ref": {any OH-ID / CP id / Forms uid (upper) → unit}, "different": pairs, "version": ...}"""
+    version, answers = decisions.version(), decisions.standing()
+    same = [(d["ref_a"], d["ref_b"]) for d in answers if d["verdict"] == "same"]
+    aliases = {(bucket(a["city"]), norm(a["society"]), tower_token(a["from"])): tower_token(a["to"]) for d in answers if (a := d["alias"])}
+    units = [merge(g, raw["societies"], raw["prices"], raw["as_of"]) for g in group(raw["records"], same, aliases)]
     for u in units:
         u["hay"] = " ".join(str(x) for x in (
             u["society"], f"{u['tower']}-{u['unit']}", u["tower"], u["unit"], u["phone"], u["seller"], u["owner"],
             *(r["ref"] for r in u["records"]), *(r.get("cp_code") for r in u["records"]), *(r.get("cp_name") for r in u["records"])) if x).lower()
-    return {"units": units, "by_ref": {r["ref"].upper(): u for u in units for r in u["records"]}, "as_of": now}
+    return {"units": units, "by_ref": {r["ref"].upper(): u for u in units for r in u["records"]}, "as_of": raw["as_of"],
+            "different": {frozenset((d["ref_a"], d["ref_b"])) for d in answers if d["verdict"] == "different"}, "version": version}

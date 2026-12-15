@@ -9,6 +9,8 @@ import Login from './pages/Login.jsx';
 const Analytics = lazy(() => import('./pages/Analytics.jsx'));
 const Pipeline = lazy(() => import('./pages/Pipeline.jsx'));
 const Units = lazy(() => import('./pages/Units.jsx'));
+const Visits = lazy(() => import('./pages/Visits.jsx'));
+const MatchReview = lazy(() => import('./pages/MatchReview.jsx'));
 const UnitPage = lazy(() => import('./pages/UnitPage.jsx'));
 const Profile = lazy(() => import('./pages/Profile.jsx'));
 
@@ -34,6 +36,8 @@ export default function App() {
             <Route path="/pipeline" element={<RequireAuth roles={[]}><Pipeline /></RequireAuth>} />
             <Route path="/units" element={<RequireAuth roles={[]}><Units /></RequireAuth>} />
             <Route path="/units/:ref" element={<RequireAuth roles={[]}><UnitPage /></RequireAuth>} />
+            <Route path="/visits" element={<RequireAuth roles={[]}><Visits /></RequireAuth>} />
+            <Route path="/match-review" element={<RequireAuth roles={[]}><MatchReview /></RequireAuth>} />
             <Route path="/profile" element={<Profile />} />
           </Route>
           <Route path="*" element={<Navigate to="/analytics" replace />} />

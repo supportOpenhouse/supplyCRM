@@ -1,14 +1,14 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { formatDateCompact, formatPrice, isDateBeforeToday } from '../../utils/format.js';
 import SlideText from '../SlideText.jsx';
+import SortHead from './SortHead.jsx';
 import { Sources, Stage, flatName } from './bits.jsx';
 
-// [sort key, label, width px, right-aligned]. Widths are strict; Flat takes whatever is left.
+// See SortHead. Widths are strict; Flat takes whatever is left.
 const COLS = [
-  ['flat', 'Flat', null], [null, 'Sources', 132], ['stage', 'Stage', 138], ['stage_at', 'In stage', 98], ['owner', 'Owner', 118],
-  ['ask', 'Ask', 94, true], ['oh_price', 'OH price', 108, true], [null, 'First CP', 86], ['follow_up', 'Next date', 148],
+  ['flat', 'Flat', null], [null, 'Sources', 132], ['stage', 'Stage', 138], ['stage_at', 'In stage', 98, false, 'desc'], ['owner', 'Owner', 118],
+  ['ask', 'Ask', 94, true, 'desc'], ['oh_price', 'OH price', 108, true, 'desc'], [null, 'First CP', 86], ['follow_up', 'Next date', 148],
 ];
-const FIRST_DIR = { ask: 'desc', oh_price: 'desc', stage_at: 'desc' };
 
 function NextDate({ u }) {
   const visit = u.state === 'open' && u.stage === 'Visit scheduled';
@@ -24,24 +24,11 @@ function NextDate({ u }) {
 
 export default function UnitsTable({ items, sort, onSort }) {
   const nav = useNavigate();
-  const [key, dir] = (sort || 'stage_at:desc').split(':');
-  const click = (k) => onSort(`${k}:${key === k ? (dir === 'desc' ? 'asc' : 'desc') : (FIRST_DIR[k] || 'asc')}`);
   if (!items.length) return <div className="card-block"><div className="empty-state">No flats match these filters.</div></div>;
   return (
     <div className="inv-table-wrap">
       <table className="inv-table un-table">
-        <colgroup>{COLS.map(([, label, w]) => <col key={label} style={w ? { width: w } : undefined} />)}</colgroup>
-        <thead>
-          <tr>
-            {COLS.map(([k, label, , right]) => (
-              <th key={label} className={`inv-th ${right ? 'inv-th-right' : ''} ${k ? 'inv-th-sortable' : ''} ${k === key ? 'inv-th-active' : ''}`}
-                aria-sort={k === key ? (dir === 'desc' ? 'descending' : 'ascending') : undefined}
-                onClick={k ? () => click(k) : undefined}>
-                {label}{k && <span className={`inv-th-arrow ${k === key ? 'inv-th-arrow-active' : ''}`}> {k !== key ? '↕' : dir === 'desc' ? '▼' : '▲'}</span>}
-              </th>
-            ))}
-          </tr>
-        </thead>
+        <SortHead cols={COLS} sort={sort} fallback="stage_at:desc" onSort={onSort} />
         <tbody>
           {items.map((u) => (
             <tr key={u.id} className="inv-row" onClick={(e) => { if (!e.target.closest('a')) nav(`/units/${u.id}`); }}>

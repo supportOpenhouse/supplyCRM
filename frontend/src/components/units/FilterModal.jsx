@@ -5,68 +5,60 @@ import SearchableMultiSelect from '../SearchableMultiSelect.jsx';
 import { IconClose } from '../icons.jsx';
 import { useModalExit } from '../../utils/useModalExit.js';
 
-// Same modal as Direct's FilterPanel, over the merged flats. Lists travel as 'a|b' in the URL.
-const LISTS = ['society', 'mm', 'owner', 'source', 'bhk', 'tier'];
-const SINGLES = ['oh_price', 'price_min', 'price_max', 'var_min', 'var_max', 'age', 'conflict'];
-export const FILTER_KEYS = [...LISTS, ...SINGLES];
+/* Direct's Filters modal, driven by a list of fields. State travels in the URL, lists as 'a|b'.
+     { type: 'pick',  key, label, options, placeholder }        multi-select
+     { type: 'pills', key, label, options: [[value, label]], many?, fallback? }
+     { type: 'range', keys: [a, b], label, input?, when?(form) }
+   `options` may name a key of the JSON at optionsUrl. `fallback` is the pill shown on when nothing is picked. */
+const keysOf = (f) => f.keys || [f.key];
+const isList = (f) => f.type === 'pick' || f.many;
+export const filterKeys = (fields) => fields.flatMap(keysOf);
+const read = (params, fields) => Object.fromEntries(fields.flatMap((f) => keysOf(f).map((k) => {
+  const v = params.get(k) || '';
+  return [k, isList(f) ? v.split('|').filter(Boolean) : v];
+})));
+const count = (form, fields) => fields.filter((f) => !f.when && keysOf(f).some((k) => form[k].length)).length;
+export const countFilters = (params, fields) => count(read(params, fields), fields);
 
-const read = (params) => Object.fromEntries([
-  ...LISTS.map((k) => [k, (params.get(k) || '').split('|').filter(Boolean)]),
-  ...SINGLES.map((k) => [k, params.get(k) || '']),
-]);
-const EMPTY = read(new URLSearchParams());
-const count = (f) => LISTS.filter((k) => f[k].length).length
-  + ['oh_price', 'age', 'conflict'].filter((k) => f[k]).length
-  + (f.price_min || f.price_max ? 1 : 0) + (f.var_min || f.var_max ? 1 : 0);
-export const countFilters = (params) => count(read(params));
-
-const BHK = ['1', '2', '2.5', '3', '3.5', '4', '5'].map((n) => [n, `${n} BHK`]).concat([['other', 'Other']]);
-const TIERS = [['1', 'L1'], ['2', 'L2'], ['3', 'L3'], ['none', 'No tier']];
-const AGES = [['7', '7+ days'], ['14', '14+ days'], ['30', '30+ days']];
-
-export default function FilterModal({ params, onApply, onClose: rawClose }) {
+export default function FilterModal({ params, fields, optionsUrl, onApply, onClose: rawClose }) {
   const { onClose, backdropClass } = useModalExit(rawClose);
-  const [f, setF] = useState(() => read(params));
+  const [form, setForm] = useState(() => read(params, fields));
   const [opts, setOpts] = useState(null);
   useEffect(() => {
     let alive = true;
-    api.get('/api/units/options').then((r) => alive && setOpts(r)).catch(() => alive && setOpts({}));
+    api.get(optionsUrl).then((r) => alive && setOpts(r)).catch(() => alive && setOpts({}));
     return () => { alive = false; };
-  }, []);
+  }, [optionsUrl]);
 
-  const set = (k, v) => setF((p) => ({ ...p, [k]: v }));
-  const toggle = (k, v) => setF((p) => ({ ...p, [k]: p[k].includes(v) ? p[k].filter((x) => x !== v) : [...p[k], v] }));
-  const n = count(f);
-  const apply = () => onApply(Object.fromEntries(FILTER_KEYS.map((k) => [k, Array.isArray(f[k]) ? f[k].join('|') : f[k]])));
+  const set = (k, v) => setForm((p) => ({ ...p, [k]: v }));
+  const toggle = (k, v) => setForm((p) => ({ ...p, [k]: p[k].includes(v) ? p[k].filter((x) => x !== v) : [...p[k], v] }));
+  const options = (f) => (typeof f.options === 'string' ? opts?.[f.options] || [] : f.options);
+  const n = count(form, fields);
+  const apply = () => onApply(Object.fromEntries(fields.flatMap((f) => keysOf(f).map((k) => [k, f.when && !f.when(form) ? '' : [].concat(form[k]).join('|')]))));
 
-  const pick = (key, label, options, placeholder) => (
-    <div className="filter-block">
-      <label>{label}</label>
-      <SearchableMultiSelect options={options || []} value={f[key]} onChange={(v) => set(key, v)} placeholder={opts ? placeholder : 'Loading…'} />
-    </div>
-  );
-  // Pills: `many` toggles inside a list, otherwise picking again clears it.
-  const pills = (key, label, options, many) => (
-    <div className="filter-block">
-      <label>{label}</label>
-      <div className="bhk-pills">
-        {options.map(([v, l]) => {
-          const on = many ? f[key].includes(v) : f[key] === v;
-          return <button key={v} type="button" aria-pressed={on} className={on ? 'pill pill-on' : 'pill'} onClick={() => (many ? toggle(key, v) : set(key, on ? '' : v))}>{l}</button>;
-        })}
-      </div>
-    </div>
-  );
-  const range = (label, a, b) => (
-    <div className="filter-block">
-      <label>{label}</label>
+  const body = (f) => {
+    if (f.type === 'pick') return <SearchableMultiSelect options={options(f)} value={form[f.key]} onChange={(v) => set(f.key, v)} placeholder={opts ? f.placeholder : 'Loading…'} />;
+    if (f.type === 'pills') {
+      return (
+        <div className="bhk-pills">
+          {options(f).map((o) => {
+            const [v, l] = Array.isArray(o) ? o : [o, o];
+            const on = f.many ? form[f.key].includes(v) : (form[f.key] || f.fallback) === v;
+            return <button key={v} type="button" aria-pressed={on} className={on ? 'pill pill-on' : 'pill'} onClick={() => (f.many ? toggle(f.key, v) : set(f.key, on || v === f.fallback ? '' : v))}>{l}</button>;
+          })}
+        </div>
+      );
+    }
+    const [a, b] = f.keys;
+    const type = f.input || 'number';
+    return (
       <div className="range-row">
-        <input type="number" placeholder="min" aria-label={`${label} minimum`} value={f[a]} onChange={(e) => set(a, e.target.value)} />
+        <input type={type} placeholder="min" aria-label={`${f.label} from`} max={type === 'date' ? form[b] || undefined : undefined} value={form[a]} onChange={(e) => set(a, e.target.value)} />
         <span className="muted">to</span>
-        <input type="number" placeholder="max" aria-label={`${label} maximum`} value={f[b]} onChange={(e) => set(b, e.target.value)} />
+        <input type={type} placeholder="max" aria-label={`${f.label} to`} min={type === 'date' ? form[a] || undefined : undefined} value={form[b]} onChange={(e) => set(b, e.target.value)} />
       </div>
-    </div>
-  );
+    );
+  };
 
   return createPortal(
     <div className={backdropClass} onClick={onClose}>
@@ -76,24 +68,14 @@ export default function FilterModal({ params, onApply, onClose: rawClose }) {
           <span className="mhr-spacer" />
           {n > 0 && (
             <>
-              <button type="button" className="btn-link" onClick={() => setF(EMPTY)}>Reset</button>
+              <button type="button" className="btn-link" onClick={() => setForm(read(new URLSearchParams(), fields))}>Reset</button>
               <span className="role-chip">{n} filter{n === 1 ? '' : 's'}</span>
             </>
           )}
           <button type="button" className="modal-close" onClick={onClose} aria-label="Close"><IconClose /></button>
         </div>
         <div className="filter-grid">
-          {pick('society', 'Society', opts?.societies, 'Pick societies…')}
-          {pick('mm', 'Micro market', opts?.micro_markets, 'Pick micro markets…')}
-          {pick('owner', 'Owner', opts?.owners, 'Pick owners…')}
-          {pills('source', 'Source', (opts?.sources || []).map((s) => [s, s]), true)}
-          {pills('bhk', 'BHK', BHK, true)}
-          {pills('tier', 'Society tier', TIERS, true)}
-          {pills('oh_price', 'OH Price', [['missing', 'No OH price'], ['matched', 'Has OH price']])}
-          {pills('age', 'Time in stage', AGES)}
-          {range('Asking price (₹)', 'price_min', 'price_max')}
-          {range('Ask vs OH price (%)', 'var_min', 'var_max')}
-          {pills('conflict', 'Asks', [['1', 'Asks differ between sources']])}
+          {fields.filter((f) => !f.when || f.when(form)).map((f) => <div className="filter-block" key={f.label}><label>{f.label}</label>{body(f)}</div>)}
         </div>
         <div className="modal-actions">
           <button type="submit" className="btn-primary">Apply</button>

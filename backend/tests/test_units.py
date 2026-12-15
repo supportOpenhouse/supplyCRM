@@ -37,6 +37,12 @@ def test_grouping():
     visit = rec("F", "F1", "Visit scheduled", tower="", unit="", lead_id="D2")     # linked by lead_id only
     assert sorted(sorted(r["ref"] for r in g) for g in u.group([d, c, partial, visit])) == [["C1", "D1"], ["D2", "F1"]]
 
+    # Match-review answers: 'same' joins two flats, a learned tower spelling joins every flat that uses it.
+    a, b = rec("D", "D3", "New", tower="E", unit="1703"), rec("F", "F3", "Visit done", tower="Emerald", unit="1703")
+    assert len(u.group([a, b])) == 2 and len(u.group([a, b], [("D3", "F3")])) == 1 and len(u.group([a, b], [("D3", "GONE")])) == 2
+    alias = {("Gurgaon", u.norm("Mapsko Paradise"), "e"): "emerald"}
+    assert len(u.group([a, b, rec("C", "C3", "New", tower="Tower E", unit="1703")], aliases=alias)) == 1
+
 
 def test_stage_rules():
     # Forms decides from the visit on; the portals' copies of later stages are ignored.
