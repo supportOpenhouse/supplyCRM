@@ -24,4 +24,4 @@ def performance():
     if month > today:
         return jsonify({"error": "That month hasn't started"}), 400
     units = [u for u in _data()["units"] if not city or u["city"] == city]
-    return jsonify(svc.report(units, month, today, by_city=not city))
+    return jsonify(svc.report(units, month, today, by_city=not city, skip=svc.managers()))

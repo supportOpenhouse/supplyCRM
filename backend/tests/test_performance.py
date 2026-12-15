@@ -19,13 +19,16 @@ def test():
              flat("A", {"done_at": at(11, 10), "token_at": at(11, 30, 20)}, city="Gurgaon"),       # 1:30am on 1 Dec in India
              flat("B", {"done_at": at(11, 15), "signed_at": at(12, 2)}, {"done_at": at(11, 16)}, state="lost"),
              flat("C", follow=date(2026, 12, 14)), flat("Unallocated")]
-    r = p.report(units, date(2026, 12, 1), TODAY, by_city=True)
+    r = p.report(units, date(2026, 12, 1), TODAY, by_city=True, skip=set())
     assert r["total"] == {"name": "Total", "visits": [1, 2], "tokens": [2, 0], "signed": [1, 0], "value": [9_000_000, 0]}
     assert [x["name"] for x in r["places"]] == ["Noida", "Gurgaon"] and r["lag"] == [12, None]
     who = {x["name"]: x for x in r["people"]}
     assert set(who) == {"A", "B", "C"} and (who["C"]["open"], who["C"]["overdue"], who["C"]["team"], who["C"]["tokens"]) == (1, 1, "Direct", [0, 0])
     assert who["A"]["tokens"] == [2, 0] and who["B"]["open"] == 0 and sum(x["visits"][1] for x in who.values()) == r["total"]["visits"][1]
-    assert p.report([], date(2026, 12, 1), TODAY, True)["total"]["tokens"] == [0, 0]
+    # A manager leaves the list, not the totals.
+    m = p.report(units, date(2026, 12, 1), TODAY, True, {"A"})
+    assert {x["name"] for x in m["people"]} == {"B", "C"} and (m["total"], m["places"]) == (r["total"], r["places"])
+    assert p.report([], date(2026, 12, 1), TODAY, True, set())["total"]["tokens"] == [0, 0]
 
 
 if __name__ == "__main__":

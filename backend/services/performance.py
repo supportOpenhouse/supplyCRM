@@ -5,7 +5,8 @@ Every event is a Forms record's own date, so a month never changes because a dea
   tokens   token requested (approvals have only been recorded since November 2026)
   signed   signed AMA recorded
   value    guaranteed sale price of the tokens requested
-The person is the deal owner on the Forms record. There are no targets: none are stored in any portal.
+The person is the deal owner on the Forms record. Managers and admins (by their role in either portal) are not listed as
+people, but their deals stay in the totals and places. There are no targets: none are stored in any portal.
 """
 from __future__ import annotations
 
@@ -13,11 +14,18 @@ from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 from statistics import median
 
+from ..db import get_conn, get_cp_conn
 from .home import same_day_last_month
-from .units import IST
+from .units import IST, _fetch
 
 MEASURES = {"visits": "done_at", "tokens": "token_at", "signed": "signed_at"}
 EMPTY = {"visits": 0, "tokens": 0, "signed": 0, "value": 0}
+
+
+def managers() -> set[str]:
+    """Names of everyone who is a manager or admin in the Direct or the CP portal."""
+    (direct,), (cp,) = (_fetch(get_conn, "SELECT name FROM users WHERE role IN ('manager', 'admin')"), _fetch(get_cp_conn, "SELECT name FROM rms WHERE is_manager"))
+    return {(r["name"] or "").strip() for r in (*direct, *cp)}
 
 
 def spans(month: date, today: date) -> tuple[tuple[date, date], tuple[date, date]]:
@@ -66,8 +74,8 @@ def lag(rows: list[dict], span) -> float | None:
     return median(days) if days else None
 
 
-def people(units: list[dict], rows: list[dict], now_span, then_span, today: date) -> list[dict]:
-    """Everyone with an event in either period or an open flat now. Open flats and overdue follow-ups are as of today."""
+def people(units: list[dict], rows: list[dict], now_span, then_span, today: date, skip: set[str]) -> list[dict]:
+    """Everyone not in `skip` with an event in either period or an open flat now. Open flats and overdue follow-ups are as of today."""
     by = {r["name"]: r for r in compare(rows, now_span, then_span, lambda r: r["owner"])}
     open_ = [u for u in units if u["state"] == "open"]
     count, overdue = Counter(u["owner"] for u in open_), Counter(u["owner"] for u in open_ if u["follow_up"] and u["follow_up"] < today)
@@ -80,11 +88,11 @@ def people(units: list[dict], rows: list[dict], now_span, then_span, today: date
         sources[u["owner"]][u["records"][0]["channel"]] += 1
     blank = {m: [0, 0] for m in EMPTY}
     return [{**blank, **by.get(n, {}), "name": n, "city": cities[n].most_common(1)[0][0], "team": sources[n].most_common(1)[0][0],
-             "open": count[n], "overdue": overdue[n]} for n in by.keys() | count.keys() if n != "Unallocated"]
+             "open": count[n], "overdue": overdue[n]} for n in by.keys() | count.keys() if n != "Unallocated" and n not in skip]
 
 
-def report(units: list[dict], month: date, today: date, by_city: bool) -> dict:
+def report(units: list[dict], month: date, today: date, by_city: bool, skip: set[str]) -> dict:
     rows, (now, then) = deals(units), spans(month, today)
     total = compare(rows, now, then, lambda r: "Total") or [{"name": "Total", **{m: [0, 0] for m in EMPTY}}]
     return {"from": now[0], "to": now[1], "before_from": then[0], "before_to": then[1], "total": total[0], "lag": [lag(rows, now), lag(rows, then)],
-            "places": compare(rows, now, then, lambda r: r["city"] if by_city else r["micro_market"]), "people": people(units, rows, now, then, today)}
+            "places": compare(rows, now, then, lambda r: r["city"] if by_city else r["micro_market"]), "people": people(units, rows, now, then, today, skip)}
