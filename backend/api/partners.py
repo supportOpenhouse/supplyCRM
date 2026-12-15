@@ -1,31 +1,30 @@
 """Channel partners: the list and one partner's page. Read-only."""
 from __future__ import annotations
 
-import threading
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, jsonify, request
 
+from .. import config
+from ..cached import Cached
 from ..services import partners as svc
 from .auth import require_auth
 from .units import PAGE_SIZE, _data
 
 bp = Blueprint("partners", __name__, url_prefix="/api/partners")
 
-_cache: dict = {}
-_lock = threading.Lock()
+_raw = Cached(svc.fetch, config.UNITS_TTL_MINUTES)
+_built: tuple = (None, None, [])          # (raw, flats, the partners built from them)
 
 
 def _partners() -> tuple[list[dict], list[dict]]:
-    """(partners, merged flats). Re-read whenever the portal data behind the flats is (every UNITS_TTL_MINUTES)."""
-    d = _data()
-    with _lock:
-        if _cache.get("as_of") != d["as_of"]:
-            _cache.update(raw=svc.fetch(), as_of=d["as_of"], units=None)
-        if _cache["units"] is not d["units"]:
-            _cache.update(rows=svc.build(d["units"], _cache["raw"]), units=d["units"])
-        return _cache["rows"], d["units"]
+    """(partners, merged flats), rebuilt when either side has been re-read."""
+    global _built
+    raw, units = _raw.get(), _data()["units"]
+    if _built[0] is not raw or _built[1] is not units:
+        _built = (raw, units, svc.build(units, raw))
+    return _built[2], units
 
 
 _OLD = datetime.min.replace(tzinfo=timezone.utc)

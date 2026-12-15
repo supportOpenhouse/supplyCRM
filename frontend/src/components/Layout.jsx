@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { useTheme } from '../contexts/ThemeContext.jsx';
 import BusyOverlay from './BusyOverlay.jsx';
+import LoadingVeil from './LoadingVeil.jsx';
 import { isFestive } from '../utils/festive.js';
 import { IconHome, IconPipeline, IconVisit, IconQualified, IconToken, IconUsers, IconTicketTag, IconTasks, IconMoney, IconReport, IconSun, IconMoon, IconMenu, IconLogout, IconChevron } from './icons.jsx';
 
@@ -110,6 +111,7 @@ export default function Layout() {
           )}
         </header>
         <main className="main"><AnimatedOutlet /></main>
+        <LoadingVeil />
       </div>
       <BusyOverlay />
     </div>

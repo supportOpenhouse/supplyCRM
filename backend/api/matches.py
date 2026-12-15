@@ -16,9 +16,19 @@ _SIDE = ("id", "tower", "unit", "floor", "bhk", "area", "ask", "seller", "phone"
          "opened_at", "partial")
 
 
+_found: tuple = (None, [])                # (the flats searched, the pairs found in them)
+
+
+def pairs(d: dict) -> list[dict]:
+    """Waiting pairs; searched again only when the flats or the answers change (both make a new `units`)."""
+    global _found
+    if _found[0] is not d["units"]:
+        _found = (d["units"], svc.find(d["units"], d["different"]))
+    return _found[1]
+
+
 def _waiting() -> list[dict]:
-    d = _data(live_answers=True)
-    return svc.find(d["units"], d["different"])
+    return pairs(_data(live_answers=True))
 
 
 def _pair(m: dict) -> dict:

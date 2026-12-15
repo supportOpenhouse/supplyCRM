@@ -113,7 +113,14 @@ const cache = new Map();    // path -> { data, expires }
 const inflight = new Map(); // path -> promise
 let epoch = 0;              // bumped on writes so stale in-flight GETs never cache
 
-function cachedGet(path, fresh = false) {
+// Counts page loads in flight; LoadingVeil listens to 'api:loading'.
+let loadCount = 0;
+function loadDelta(d) {
+  loadCount += d;
+  window.dispatchEvent(new CustomEvent('api:loading', { detail: loadCount }));
+}
+
+function cachedGet(path, fresh = false, silent = false) {
   // fresh=true skips the cache READ (explicit Reload / auto-sync want a network
   // hit), but still joins an in-flight fetch and still refreshes the cache.
   if (!fresh) {
@@ -131,6 +138,7 @@ function cachedGet(path, fresh = false) {
       })
       .finally(() => inflight.delete(path));
     inflight.set(path, p);
+    if (!silent) { loadDelta(1); p.catch(() => {}).finally(() => loadDelta(-1)); }
   }
   return p.then((data) => structuredClone(data));
 }
@@ -184,7 +192,8 @@ function invalidate(prefix) {
 }
 
 export const api = {
-  get: (p, opts) => cachedGet(p, opts?.fresh),
+  // opts.silent = true: no loading sign (the caller shows its own).
+  get: (p, opts) => cachedGet(p, opts?.fresh, opts?.silent),
   // opts.silent = true skips the global "Saving…" overlay (for background
   // writes that shouldn't block the user, e.g. fire-and-forget syncs).
   post: (p, b, opts) => mutate('POST', p, b, opts),

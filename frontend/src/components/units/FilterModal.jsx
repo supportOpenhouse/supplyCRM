@@ -27,7 +27,7 @@ export default function FilterModal({ params, fields, optionsUrl, onApply, onClo
   useEffect(() => {
     if (!optionsUrl) return undefined;
     let alive = true;
-    api.get(optionsUrl).then((r) => alive && setOpts(r)).catch(() => alive && setOpts({}));
+    api.get(optionsUrl, { silent: true }).then((r) => alive && setOpts(r)).catch(() => alive && setOpts({}));
     return () => { alive = false; };
   }, [optionsUrl]);
 

@@ -2175,3 +2175,12 @@ button.cpm-item { width: 100%; text-align: left; font: inherit; color: inherit; 
 
 /* ── cp payouts ───────────────────────────────────────────────────────── */
 .po-box { width: 148px; padding-left: 8px; padding-right: 8px; }
+
+/* ── loading veil ─────────────────────────────────────────────────────────
+   Clicks still work under it, so several filters can be picked in a row. The short delay keeps quick answers from flashing. */
+.main-col { position: relative; }
+.load-veil { position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; pointer-events: none; animation: load-veil .15s .12s both; }
+@keyframes load-veil { from { opacity: 0; } }
+.main-col:has(.loader) .load-veil { display: none; }
+.main :is(.inv-table-wrap, .card-block, .an-kpis, .count-pill .num) { transition: opacity .15s; }
+.main-col:has(.load-veil) .main :is(.inv-table-wrap, .card-block, .an-kpis, .count-pill .num) { opacity: .35; transition-delay: .12s; }

@@ -1,11 +1,10 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import PageState from '../components/PageState.jsx';
 import SlideTabs from '../components/SlideTabs.jsx';
 import SlideText from '../components/SlideText.jsx';
 import { fmtN } from '../components/analytics/ui.jsx';
 import CityStrip from '../components/units/CityStrip.jsx';
-import StageBoxes from '../components/units/StageBoxes.jsx';
 import { useFilters } from '../components/units/Toolbar.jsx';
 import { Stage, flatName } from '../components/units/bits.jsx';
 import { formatDateCompact } from '../utils/format.js';
@@ -93,7 +92,6 @@ function Month({ rows, today }) {
 
 export default function Home() {
   const [params, set] = useFilters();
-  const nav = useNavigate();
   const city = params.get('city') || '';
   const { data, error } = useGet(`/api/home?${new URLSearchParams({ city })}`);
   return (
@@ -101,7 +99,6 @@ export default function Home() {
       <CityStrip params={params} set={set} />
       {!data || error ? <PageState error={error} label="Loading home" /> : (
         <>
-          <StageBoxes data={data} params={params} set={({ stage }) => nav(link('/pipeline', stage ? { stage } : {}, city))} openOnly />
           <div className="un-cols hm-cols">
             <Today queues={data.queues} city={city} />
             <div className="card-block hm-card hm-attention">

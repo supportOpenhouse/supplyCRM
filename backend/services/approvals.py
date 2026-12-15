@@ -5,8 +5,9 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
+from ..cached import Cached
 from ..db import get_props_conn
-from .units import FORMS_STAGE, IST, LOST, aware, rupees
+from .units import FORMS_STAGE, IST, LOST, _fetch, aware, rupees
 
 DECISIONS = {"approved": "Approved", "not_approved": "Sent back"}
 REMARK_PREFIX = "Token not approved: "
@@ -40,17 +41,17 @@ def queue(decision: str | None, stage: str, detail: str | None, requested: date)
     return "moved_on" if requested >= BEGAN else None
 
 
+def _fetch_requests() -> list[dict]:
+    return _fetch(get_props_conn, LIST_SQL)[0]
+
+
+_requests = Cached(_fetch_requests, minutes=1)
+
+
 def rows(by_ref: dict) -> list[dict]:
-    """Every token request in a queue, read live; flat details come from the merged flats."""
-    conn = get_props_conn()
-    try:
-        with conn.cursor() as cur:
-            cur.execute(LIST_SQL)
-            found = cur.fetchall()
-    finally:
-        conn.close()
+    """Every token request in a queue, re-read every minute; flat details come from the merged flats."""
     out = []
-    for r in found:
+    for r in _requests.get():
         stage, detail = FORMS_STAGE.get(r["supply_status"] or "", (LOST, r["supply_status"]))
         at = aware(r["token_submitted_at"])
         q = queue(r["token_approval"], stage, detail, at.astimezone(IST).date())

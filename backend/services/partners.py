@@ -13,6 +13,7 @@ Calls are the supply team's phone calls in the Meetings app (the demand team's c
 from __future__ import annotations
 
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 from ..db import get_cp_conn, get_meetings_conn
@@ -47,8 +48,9 @@ def _query(get, sql, params=None):
 
 
 def fetch() -> dict:
-    return {"cps": _query(get_cp_conn, CPS_SQL), "active_rms": {r["name"] for r in _query(get_cp_conn, RMS_SQL)},
-            "calls": {r["cp_code"]: r for r in _query(get_meetings_conn, CALLS_SQL, (list(SUPPLY_ROLES),))}}
+    with ThreadPoolExecutor(3) as pool:
+        cps, rms, calls = pool.submit(_query, get_cp_conn, CPS_SQL), pool.submit(_query, get_cp_conn, RMS_SQL), pool.submit(_query, get_meetings_conn, CALLS_SQL, (list(SUPPLY_ROLES),))
+        return {"cps": cps.result(), "active_rms": {r["name"] for r in rms.result()}, "calls": {r["cp_code"]: r for r in calls.result()}}
 
 
 def status(last: datetime | None, now: datetime) -> str:

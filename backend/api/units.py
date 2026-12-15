@@ -1,13 +1,12 @@
 """Pipeline, Units and the Unit page. Read-only; the merge rules live in services/units.py.
 
-The merged list is rebuilt at most every UNITS_TTL_MINUTES per worker (~4s). A unit page's
+The merged list is rebuilt every UNITS_TTL_MINUTES per worker (~4s), in the background. A unit page's
 activity is read live.
 """
 from __future__ import annotations
 
 import csv
 import io
-import threading
 import time
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
@@ -15,6 +14,7 @@ from datetime import date, datetime, timedelta, timezone
 from flask import Blueprint, Response, jsonify, request
 
 from .. import config
+from ..cached import Cached, in_background
 from ..services import decisions, unit_detail, units as svc
 from .auth import require_auth
 
@@ -22,23 +22,38 @@ bp = Blueprint("units", __name__, url_prefix="/api/units")
 
 PAGE_SIZE = 50
 VERSION_CHECK_SECONDS = 15
-_cache: dict = {}
-_lock = threading.Lock()
+
+
+def _load() -> dict:
+    raw = svc.fetch()
+    return {"raw": raw, **svc.assemble(raw)}
+
+
+_flats = Cached(_load, config.UNITS_TTL_MINUTES)
+_checked = 0.0
+
+
+def _apply_answers() -> None:
+    """Merge again if a match-review answer was saved since, by any worker."""
+    d = _flats.get()
+    if decisions.version() != d["version"]:
+        _flats.replace(d, {"raw": d["raw"], **svc.assemble(d["raw"])})
 
 
 def _data(fresh: bool = False, live_answers: bool = False) -> dict:
-    """The merged flats. Portal data is re-read every UNITS_TTL_MINUTES; match-review answers are
-    picked up within VERSION_CHECK_SECONDS (at once with live_answers), whichever worker saved them."""
-    with _lock:
-        now = time.time()
-        if fresh or not _cache or now - _cache["t"] > config.UNITS_TTL_MINUTES * 60:
-            raw = svc.fetch()
-            _cache.update(raw=raw, t=time.time(), checked=time.time(), **svc.assemble(raw))
-        elif live_answers or now - _cache["checked"] > VERSION_CHECK_SECONDS:
-            _cache["checked"] = now
-            if decisions.version() != _cache["version"]:
-                _cache.update(svc.assemble(_cache["raw"]))
-        return dict(_cache)
+    """The merged flats (see Cached for how old they can be). New match-review answers are looked for
+    every VERSION_CHECK_SECONDS in the background, or right now with live_answers."""
+    global _checked
+    if fresh:
+        _flats.refresh()
+    d = _flats.get()
+    if live_answers:
+        _apply_answers()
+        return _flats.get()
+    if time.time() - _checked > VERSION_CHECK_SECONDS:
+        _checked = time.time()
+        in_background(_apply_answers)
+    return d
 
 
 def _today() -> date:

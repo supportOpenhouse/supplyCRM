@@ -14,6 +14,7 @@ from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 from statistics import median
 
+from ..cached import Cached
 from ..db import get_conn, get_cp_conn
 from .home import same_day_last_month
 from .units import IST, _fetch
@@ -22,10 +23,13 @@ MEASURES = {"visits": "done_at", "tokens": "token_at", "signed": "signed_at"}
 EMPTY = {"visits": 0, "tokens": 0, "signed": 0, "value": 0}
 
 
-def managers() -> set[str]:
+def _fetch_managers() -> set[str]:
     """Names of everyone who is a manager or admin in the Direct or the CP portal."""
     (direct,), (cp,) = (_fetch(get_conn, "SELECT name FROM users WHERE role IN ('manager', 'admin')"), _fetch(get_cp_conn, "SELECT name FROM rms WHERE is_manager"))
     return {(r["name"] or "").strip() for r in (*direct, *cp)}
+
+
+managers = Cached(_fetch_managers, minutes=10).get
 
 
 def spans(month: date, today: date) -> tuple[tuple[date, date], tuple[date, date]]:

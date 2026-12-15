@@ -1,13 +1,12 @@
 """CP payouts: one row per deal and milestone, or one per partner. Read-only (GET only)."""
 from __future__ import annotations
 
-import threading
-import time
 from datetime import date
 
 from flask import Blueprint, jsonify, request
 
 from .. import config
+from ..cached import Cached
 from ..services import payouts as svc
 from ..services.visits import date_range
 from .auth import require_auth
@@ -15,17 +14,11 @@ from .units import PAGE_SIZE, _data, _today
 
 bp = Blueprint("payouts", __name__, url_prefix="/api/payouts")
 
-_cache: dict = {}
-_lock = threading.Lock()
+_raw = Cached(svc.fetch, config.UNITS_TTL_MINUTES)
 
 
 def _rows() -> list[dict]:
-    """The databases are read again every UNITS_TTL_MINUTES."""
-    by_ref = _data()["by_ref"]
-    with _lock:
-        if not _cache or time.time() - _cache["t"] > config.UNITS_TTL_MINUTES * 60:
-            _cache.update(raw=svc.fetch(), t=time.time())
-        return svc.build(_cache["raw"], by_ref)
+    return svc.build(_raw.get(), _data()["by_ref"])
 
 
 _ORDER = {s: i for i, s in enumerate(svc.STATUSES)}

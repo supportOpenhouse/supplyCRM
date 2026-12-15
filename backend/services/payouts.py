@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
 
 from ..db import get_cp_conn, get_props_conn, get_tmd_conn
@@ -61,8 +62,9 @@ MILESTONES = {"ama": ("brokerage_sourcing", "cp_sourcing_invoice_no", "cp_sourci
 
 
 def fetch() -> dict:
-    deals, paid, bills = _fetch(get_tmd_conn, DEALS_SQL, PAID_SQL, BILLS_SQL)
-    (terms,), (cps,) = _fetch(get_props_conn, TERMS_SQL), _fetch(get_cp_conn, CPS_SQL)
+    with ThreadPoolExecutor(3) as pool:
+        tmd, forms, cp = pool.submit(_fetch, get_tmd_conn, DEALS_SQL, PAID_SQL, BILLS_SQL), pool.submit(_fetch, get_props_conn, TERMS_SQL), pool.submit(_fetch, get_cp_conn, CPS_SQL)
+        (deals, paid, bills), (terms,), (cps,) = tmd.result(), forms.result(), cp.result()
     return {"lines": ledger(deals, paid, bills, terms), "cps": {phone10(c["phone"]): c for c in cps}}     # oldest account wins a shared phone
 
 

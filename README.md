@@ -7,7 +7,7 @@ First module: **Analytics** (Direct admins only) with a toggle between
 - **CP Behaviour**: live port of `CP Behaviour Analysis.html` (CP portal DB)
 - **Direct Leads**: live port of `Direct Inventory - Lead Funnel and TAT Analysis.html` (Direct app DB)
 
-**Home** (admins, read-only, the landing page): open flats by stage, today's work, what needs attention, and this month by source (`backend/services/home.py`).
+**Home** (admins, read-only, the landing page): today's work, what needs attention, and this month by source (`backend/services/home.py`).
 
 **Pipeline · Units · Unit page** (admins, read-only): one row per flat, merged from Direct leads, CP submissions and Forms records.
 The matching and stage rules are at the top of `backend/services/units.py`. The merged list is cached for `UNITS_TTL_MINUTES` (default 10).
