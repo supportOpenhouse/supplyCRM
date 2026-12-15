@@ -160,3 +160,10 @@ def get_cp_conn():
     if not config.CP_DB_URL:
         raise RuntimeError("CP_DB_URL is not set")
     return _checkout(config.CP_DB_URL, maxconn=3, readonly=True)
+
+
+def get_meetings_conn():
+    """READ-ONLY Openhouse Meetings app DB (pooled). Never write."""
+    if not config.MEETINGS_DATABASE_URL:
+        raise RuntimeError("MEETINGS_DATABASE_URL is not set")
+    return _checkout(config.MEETINGS_DATABASE_URL, maxconn=2, readonly=True)

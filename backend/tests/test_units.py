@@ -58,6 +58,18 @@ def test_stage_rules():
     assert m["state"] == "future"
 
 
+def test_linked_source():
+    d, c = rec("D", "D1", "Qualified"), rec("C", "C1", "New", cp_code="CP9")
+    assert one(d, c)["linked"] is None                                                          # no visit yet
+    assert one(d, c, rec("F", "F1", "Visit done", lead_id="C1"))["linked"] == {"visit": "F1", "ref": "C1", "kind": "CP", "cp_code": "CP9"}
+    assert one(d, c, rec("F", "F1", "Visit done", lead_id="99acres"))["linked"]["ref"] is None   # Forms names something we don't have
+    # A detail the visit record lacks comes from the linked source, not from the newest one.
+    m = one(rec("D", "D1", "Qualified", days=90, ask=13_500_000), rec("C", "C1", "New", days=1), rec("F", "F1", "Visit done", lead_id="D1", ask=None))
+    assert m["ask"] == 13_500_000
+    # Two visits from different leads: the current one decides.
+    assert one(d, c, rec("F", "F1", "Lost", lead_id="C1", days=40), rec("F", "F2", "Token", lead_id="D1"))["linked"]["ref"] == "D1"
+
+
 def test_prices_and_flags():
     day = date(2026, 12, 1)
     assert one(rec("F", "F1", "Negotiation", follow_up=day))["follow_up"] == day
@@ -71,6 +83,6 @@ def test_prices_and_flags():
 
 
 if __name__ == "__main__":
-    for f in (test_normalising, test_grouping, test_stage_rules, test_prices_and_flags):
+    for f in (test_normalising, test_grouping, test_stage_rules, test_linked_source, test_prices_and_flags):
         f()
     print("ok")

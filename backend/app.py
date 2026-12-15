@@ -17,8 +17,10 @@ from flask_cors import CORS
 
 from . import config
 from .api import analytics as analytics_api
+from .api import approvals as approvals_api
 from .api import auth as auth_api
 from .api import matches as matches_api
+from .api import partners as partners_api
 from .api import units as units_api
 from .api import visits as visits_api
 from .db import get_conn, get_cp_conn
@@ -69,6 +71,8 @@ def create_app() -> Flask:
     app.register_blueprint(units_api.bp)
     app.register_blueprint(visits_api.bp)
     app.register_blueprint(matches_api.bp)
+    app.register_blueprint(approvals_api.bp)
+    app.register_blueprint(partners_api.bp)
     return app
 
 

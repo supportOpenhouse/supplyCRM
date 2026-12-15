@@ -19,6 +19,8 @@ services:
         sync: false
       - key: PROPERTIES_DB_URL
         sync: false
+      - key: MEETINGS_DATABASE_URL
+        sync: false
       - key: GOOGLE_OAUTH_CLIENT_ID
         sync: false
       - key: FRONTEND_ORIGIN

@@ -4,7 +4,7 @@ import { api } from '../api/client.js';
 import SlideTabs from '../components/SlideTabs.jsx';
 import SlideText from '../components/SlideText.jsx';
 import TruckLoader from '../components/TruckLoader.jsx';
-import { IconChevron } from '../components/icons.jsx';
+import { IconCheck, IconChevron } from '../components/icons.jsx';
 import { Sources, Stage, STAGE_COLOR, flatName } from '../components/units/bits.jsx';
 import { formatDateCompact, formatDateShort, formatPrice, variation } from '../utils/format.js';
 
@@ -46,21 +46,39 @@ function Activity({ items }) {
   );
 }
 
-function SourcesTable({ rows }) {
+function SourcesTable({ rows, linked }) {
   return (
     <div className="an-table-wrap">
-      <table className="data-table un-strict">
-        <thead><tr><th>Source</th><th>Record</th><th>Received</th><th>Ask</th><th>RM</th><th>Outcome</th></tr></thead>
+      <table className="data-table un-strict src-table">
+        <thead><tr><th aria-label="Linked" /><th>Source</th><th>Record</th><th>Received</th><th>Ask</th><th>RM</th><th>Outcome</th></tr></thead>
         <tbody>
-          {rows.map((r) => (
-            <tr key={r.ref}>
-              <td>{r.cp_code ? <>{r.cp_code}<SlideText className="un-sub">{r.cp_name}</SlideText></> : r.channel}</td>
-              <td>{r.ref}</td><td>{formatDateShort(r.at)}</td><td>{formatPrice(r.ask)}</td><td><SlideText>{r.owner || '—'}</SlideText></td>
-              <td>{r.dup ? 'Marked duplicate' : <Stage stage={r.stage} detail={r.detail} />}</td>
-            </tr>
-          ))}
+          {rows.map((r) => {
+            const on = !!linked?.ref && r.ref === linked.ref;
+            return (
+              <tr key={r.ref} className={on ? 'src-on' : ''}>
+                <td><span className={`src-dot ${on ? 'src-dot-on' : ''}`} role="img" aria-label={on ? 'Linked to this unit' : 'Not linked'}>{on && <IconCheck size={11} />}</span></td>
+                <td>{r.cp_code ? <>{r.cp_code}<SlideText className="un-sub">{r.cp_name}</SlideText></> : r.channel}</td>
+                <td><SlideText>{r.ref}</SlideText>{r.visits.length > 0 && <SlideText className={on ? 'un-sub src-tag' : 'un-sub'}>{on ? 'Linked' : `Earlier visit ${r.visits.join(', ')}`}</SlideText>}</td>
+                <td><SlideText>{formatDateShort(r.at)}</SlideText></td><td>{formatPrice(r.ask)}</td><td><SlideText>{r.owner || '—'}</SlideText></td>
+                <td>{r.dup ? <SlideText>Duplicate</SlideText> : <Stage stage={r.stage} detail={r.detail} />}</td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+// One line above the table: which source this unit is attached to right now.
+function LinkedSource({ u }) {
+  const src = u.sources.find((s) => s.ref === u.linked?.ref);
+  if (!u.linked) return <div className="src-banner src-none">No source linked yet: no visit booked</div>;
+  if (!src) return <div className="src-banner src-none">Visit {u.linked.visit} has no matching lead or CP submission</div>;
+  return (
+    <div className="src-banner">
+      <span className="src-dot src-dot-on"><IconCheck size={11} /></span>
+      <span><strong>{src.cp_code ? `${src.cp_code} · ${src.cp_name}` : 'Direct'}</strong> is the linked source · {src.ref} → {u.linked.visit}</span>
     </div>
   );
 }
@@ -130,7 +148,7 @@ export default function UnitPage() {
             </div>
             <div className="card-block">
               <h3>Sources · {u.sources.length}</h3>
-              {u.sources.length ? <SourcesTable rows={u.sources} /> : <div className="empty-state">Booked straight in the Forms app.</div>}
+              {u.sources.length ? <><LinkedSource u={u} /><SourcesTable rows={u.sources} linked={u.linked} /></> : <div className="empty-state">Booked straight in the Forms app.</div>}
             </div>
           </div>
           <div>

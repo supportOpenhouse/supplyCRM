@@ -1,4 +1,5 @@
 // Small pieces shared by Pipeline, Units and the Unit page. Classes are the portal's own.
+import { IconCheck } from '../icons.jsx';
 import SlideText, { slideOnHover } from '../SlideText.jsx';
 import { STAGE_DOT_COLOR as DOT } from '../../utils/format.js';
 
@@ -11,11 +12,17 @@ export const STAGE_COLOR = {
 
 export const flatName = (u) => (u.partial ? 'Unit not known' : `${u.tower}-${u.unit}`);
 
+// The source the visit was booked from is ticked and filled; the flat's other sources are faded.
+// Before a visit nothing is linked, so they all look the same.
 export function Sources({ u }) {
+  const l = u.linked?.ref ? u.linked : null;
+  const faded = l ? 'src-other' : '';
+  const cps = u.cp_count - (l?.kind === 'CP' ? 1 : 0);
   return (
     <span className="un-chips">
-      {u.channels.map((c) => <span key={c} className="city-chip src-manual">{c}</span>)}
-      {u.cp_count > 0 && <span className="city-chip">CP{u.cp_count > 1 ? ` ×${u.cp_count}` : ''}</span>}
+      {l && <span className="city-chip src-linked" title={`Linked source: ${l.ref}`}><IconCheck size={11} />{l.cp_code || l.kind}</span>}
+      {u.channels.filter((c) => c !== l?.kind).map((c) => <span key={c} className={`city-chip src-manual ${faded}`}>{c}</span>)}
+      {cps > 0 && <span className={`city-chip ${faded}`}>{l?.kind === 'CP' ? `+${cps} CP` : `CP${cps > 1 ? ` ×${cps}` : ''}`}</span>}
       {u.ask_conflict && <span className="city-chip un-warn">Asks differ</span>}
     </span>
   );

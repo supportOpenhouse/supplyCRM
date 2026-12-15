@@ -14,12 +14,17 @@ The matching and stage rules are at the top of `backend/services/units.py`. The 
 
 **Match review** (admins): pairs that are probably one flat (`backend/services/matches.py`). Answers are saved in `supplycrm_match_decisions` and change how the CRM merges flats; the portals' own tables are not touched.
 
+**Approvals** (admins, read-only): token requests and what was decided on them. Tokens are approved in the Supply Closure Tracker, not here.
+
+**Channel partners** (admins, read-only): every CP with what they sent, what came of it and the last call (`backend/services/partners.py`), plus a page per partner.
+
 ## Data
 | Env | DB | Access |
 |---|---|---|
 | `DATABASE_URL` | Direct Inventory app DB: `users` (login), `inventory`, `activity_log` | read; login writes one `activity_log` row (`metadata.app = 'supplycrm'`). This app's own tables live here too, all named `supplycrm_*`: run `backend/migrations/*.sql` |
 | `CP_DB_URL` | CP Inventory Portal app DB: `submissions`, `submission_events`, `channel_partners` | read-only |
-| `PROPERTIES_DB_URL` | Forms / properties DB: `properties`, `cp_inventory_status`, `master_societies`, `property_notes`, `activity_logs` | read-only. **Required** for Pipeline and Units |
+| `MEETINGS_DATABASE_URL` | Openhouse Meetings app DB: `call_history`, `users` | read-only. **Required** for Channel partners |
+| `PROPERTIES_DB_URL` | Forms / properties DB: `properties`, `cp_inventory_status`, `master_societies`, `property_notes`, `activity_logs` | read-only. **Required** |
 
 Results are cached in-process for `ANALYTICS_TTL_HOURS` (default 6). Admins can recompute with **Refresh now**.
 Counting rules are documented at the top of `backend/services/cp_behaviour.py` and `backend/services/direct_funnel.py`.
@@ -34,6 +39,8 @@ cd frontend && npm install && npm run dev  # http://localhost:5174, proxies /api
 ## Checks
 ```bash
 .venv/bin/python -m backend.tests.test_units           # flat matching + stage rules
+.venv/bin/python -m backend.tests.test_partners        # what counts as a partner's
+.venv/bin/python -m backend.tests.test_approvals       # token request lists
 .venv/bin/python -m backend.tests.test_matches         # match finder
 .venv/bin/python -m backend.tests.test_visits          # visit status, week grid, completion
 .venv/bin/python -m backend.tests.test_cp_behaviour   # CP counting rules

@@ -14,7 +14,7 @@ export default function StageBoxes({ data, params, set, openOnly }) {
   const stages = (data?.stages || Object.keys(STAGE_COLOR).map((stage) => ({ stage })))
     .filter((s) => !openOnly || !['Future prospect', 'Lost'].includes(s.stage));
   return (
-    <div className="stage-counts un-boxes">
+    <div className="stage-counts un-boxes un-boxes-fill">
       <div className="stage-pills">
         {box('all', 'All open', data?.open, !picked.length, () => set({ stage: '' }))}
         {stages.map((s) => box(s.stage, s.stage, s.count, picked.includes(s.stage), () => toggle(s.stage)))}

@@ -4,10 +4,10 @@ import { useAuth } from '../contexts/AuthContext.jsx';
 import { useTheme } from '../contexts/ThemeContext.jsx';
 import BusyOverlay from './BusyOverlay.jsx';
 import { isFestive } from '../utils/festive.js';
-import { IconHome, IconPipeline, IconVisit, IconQualified, IconReport, IconSun, IconMoon, IconMenu, IconLogout, IconChevron } from './icons.jsx';
+import { IconHome, IconPipeline, IconVisit, IconQualified, IconToken, IconUsers, IconReport, IconSun, IconMoon, IconMenu, IconLogout, IconChevron } from './icons.jsx';
 
 // Modules ported from Direct / CP portals get a nav entry + TITLES key here.
-const TITLES = { pipeline: 'Pipeline', units: 'Units', visits: 'Visits', 'match-review': 'Match review', analytics: 'Analytics', profile: 'My Profile' };
+const TITLES = { pipeline: 'Pipeline', units: 'Units', visits: 'Visits', 'match-review': 'Match review', approvals: 'Approvals', partners: 'Channel partners', analytics: 'Analytics', profile: 'My Profile' };
 
 function initials(name, email) {
   const s = (name || (email || '').split('@')[0] || '').trim();
@@ -54,7 +54,10 @@ export default function Layout() {
       <aside className={`sidebar ${mobileOpen ? 'open' : ''}`}>
         <div className="sidebar-brand">
           <img className="brand-mark" src="/openhouse-logo.png" alt="Openhouse" />
-          <span className="brand-logo brand-text">Supply <em>CRM</em></span>
+          <div className="brand-logo">
+            <img src="/oh_full_logo.png" alt="Openhouse" />
+            <span>Supply CRM</span>
+          </div>
         </div>
 
         <button className="sidebar-collapse-btn" onClick={toggleCollapse} title={collapsed ? 'Expand' : 'Collapse'} aria-label="Toggle sidebar">
@@ -68,7 +71,10 @@ export default function Layout() {
           {navItem({ to: '/units', label: 'Units', Icon: IconHome })}
           {navItem({ to: '/visits', label: 'Visits', Icon: IconVisit })}
           {navItem({ to: '/match-review', label: 'Match review', Icon: IconQualified })}
+          <div className="sidebar-section-label">Close</div>
+          {navItem({ to: '/approvals', label: 'Approvals', Icon: IconToken })}
           <div className="sidebar-section-label">Insights</div>
+          {navItem({ to: '/partners', label: 'Channel partners', Icon: IconUsers })}
           {navItem({ to: '/analytics', label: 'Analytics', Icon: IconReport })}
         </nav>
 

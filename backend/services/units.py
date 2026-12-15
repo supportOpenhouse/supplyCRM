@@ -37,6 +37,7 @@ PRE_VISIT = RANK["Qualified"]
 OH_AREA_TOLERANCE = 50       # sqft, same as the CP portal's price match
 ASK_CONFLICT = 0.10          # asks further apart than this are flagged
 ASK_WINDOW = timedelta(days=90)
+MIN_FORMS_ASK = 1_000_000     # a Forms ask under ₹10 L is a typing slip ('1' for 1 Cr): use the lead's ask instead
 
 # Closure Tracker status (cp_inventory_status.supply_status) → (stage, detail)
 FORMS_STAGE = {
@@ -203,7 +204,7 @@ def from_forms(r) -> dict:
         detail = {"approved": "Token approved", "not_approved": "Token not approved"}.get(r["token_approval"], "Approval pending")
     return {"kind": "F", "ref": r["uid"], "lead_id": r["lead_id"], "city": r["city"], "society": r["society"],
             "tower": clean(r["tower"]), "unit": clean(r["unit_no"]), "bhk": bhk(r["configuration"]), "area": r["area_sqft"],
-            "floor": clean(r["floor"]), "ask": rupees(r["demand_price"]), "offer": rupees(r["offer_price"]),
+            "floor": clean(r["floor"]), "ask": ask if (ask := rupees(r["demand_price"]) or 0) >= MIN_FORMS_ASK else None, "offer": rupees(r["offer_price"]),
             "stage": stage, "detail": detail, "stage_at": _forms_stage_at(r, stage), "at": aware(r["created_at"]),
             "owner": r["assigned_by"], "follow_up": current_follow_up(r["followup_dates"]),
             "channel": "CP" if r["source"] == "CP" else "Direct", "seller": r["owner_broker_name"], "phone": phone10(r["contact_no"]),
@@ -211,6 +212,15 @@ def from_forms(r) -> dict:
             "field_exec": (r["field_exec"] or "").strip() or None, "booked_at": aware(r["schedule_submitted_at"]),
             "done_at": aware(r["visit_submitted_at"]), "token_at": aware(r["token_submitted_at"]),
             "moved": len((r["visit_date_history"] or {}).get("reschedules") or []), "cancel_reason": r["cancel_reason"], "dup": status == "Duplicacy"}
+
+
+def linked_source(visit: dict | None, recs: list[dict]) -> dict | None:
+    """The one source the flat's current Forms record was booked from (its lead_id), or None before a visit.
+    `ref` is None when Forms holds no lead_id, or one that matches no Direct lead or CP submission."""
+    if not visit:
+        return None
+    src = next((r for r in recs if r["kind"] != "F" and r["ref"] == visit["lead_id"]), None)
+    return {"visit": visit["ref"], "ref": src and src["ref"], "kind": src and src["channel"], "cp_code": src and src.get("cp_code")}
 
 
 # ── merging ──────────────────────────────────────────────────────────
@@ -258,6 +268,10 @@ def merge(recs: list[dict], societies: dict, prices: dict, now: datetime) -> dic
     state = "open" if open_ else "future" if lead["stage"] == FUTURE else "lost"
 
     newest_first = [lead] + sorted((r for r in recs if r is not lead), key=newest, reverse=True)
+    visit = next((r for r in newest_first if r["kind"] == "F"), None)
+    linked = linked_source(visit, recs)
+    if linked and linked["ref"]:            # whatever the visit record lacks comes from the source it was booked from
+        newest_first.sort(key=lambda r: (r is not lead, r is not visit, r["ref"] != linked["ref"]))
     first = lambda f: next((r[f] for r in newest_first if r.get(f)), None)
     where = next((r for r in newest_first if r["tower"] and r["unit"]), lead)
     soc = societies.get((bucket(lead["city"]), norm(lead["society"])), {})
@@ -267,7 +281,6 @@ def merge(recs: list[dict], societies: dict, prices: dict, now: datetime) -> dic
 
     cps = sorted((r for r in recs if r["kind"] == "C"), key=lambda r: r["at"] or now)
     asks = [r["ask"] for r in recs if r["kind"] != "F" and r["ask"] and r["at"] and now - r["at"] <= ASK_WINDOW]
-    visit = next((r for r in newest_first if r["kind"] == "F"), None)
     # Follow-ups chase a seller. From Token on, the last one is left over from the negotiation;
     # while a visit is booked, the visit date is the next step.
     chasing = state == "open" and lead["stage"] != "Visit scheduled" and RANK[lead["stage"]] <= RANK["Negotiation"]
@@ -284,7 +297,7 @@ def merge(recs: list[dict], societies: dict, prices: dict, now: datetime) -> dic
         "bhk": first("bhk"), "area": area, "floor": first("floor"),
         "state": state, "stage": lead["stage"], "detail": lead["detail"], "stage_at": lead["stage_at"], "opened_at": opened,
         "channels": channels, "cp_count": len({r["cp_code"] for r in cps}) or int(not channels),
-        "cp_code": cps[0]["cp_code"] if cps else None,
+        "cp_code": cps[0]["cp_code"] if cps else None, "linked": linked,
         "owner": (lead["owner"] or "").strip() or "Unallocated",
         "ask": first("ask"), "oh_price": oh, "offer": visit["offer"] if visit else None,
         "ask_conflict": len(asks) > 1 and max(asks) > min(asks) * (1 + ASK_CONFLICT),

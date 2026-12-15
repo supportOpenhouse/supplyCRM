@@ -140,7 +140,9 @@ def load(u: dict) -> dict:
     events.sort(key=lambda e: e["at"], reverse=True)
     keep = ("kind", "ref", "channel", "at", "ask", "stage", "detail", "owner", "cp_code", "cp_name", "cp_phone", "dup")
     return {
-        "sources": [{k: r.get(k) for k in keep} for r in recs if r["kind"] != "F"],
+        # Each source with the visits booked from it; the current link first (units.linked_source).
+        "sources": sorted(({**{k: r.get(k) for k in keep}, "visits": [f["ref"] for f in recs if f["kind"] == "F" and f["lead_id"] == r["ref"]]}
+                           for r in recs if r["kind"] != "F"), key=lambda r: r["ref"] != (u["linked"] or {}).get("ref")),
         "visits": [{k: r.get(k) for k in ("ref", "visit_date", "visit_time", "field_exec", "owner", "stage", "detail")}
                    for r in reversed(recs) if r["kind"] == "F"],
         "closure": closure,

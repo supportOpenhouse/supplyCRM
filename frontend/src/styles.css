@@ -1954,8 +1954,9 @@ button.cpm-item { width: 100%; text-align: left; font: inherit; color: inherit; 
 
 /* ── analytics (Supply CRM) ───────────────────────────────────────────────
    Built on the shared tokens; tone-0 = brand, tone-1 = ink, tone-2 = amber. */
-.sidebar-brand .brand-text { font-family: 'Fraunces', serif; font-size: 22px; font-weight: 700; color: var(--sidebar-fg-strong); letter-spacing: -.01em; white-space: nowrap; filter: none !important; }
-.sidebar-brand .brand-text em { font-style: normal; color: var(--brand); }
+/* Same lockup as Direct: Openhouse logo, app name in orange under the wordmark. */
+.sidebar-brand .brand-logo img { display: block; width: 100%; height: auto; }
+.sidebar-brand .brand-logo span { display: block; margin-top: 2px; text-align: right; font-size: 14px; line-height: 1.1; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; color: #f4511e; }
 .an-page { max-width: 1400px; }
 .an-hero h2 { font-size: 26px; line-height: 1.25; margin-bottom: 8px; }
 .an-headline { font-size: 14.5px; color: var(--text-2); line-height: 1.6; margin: 0 0 14px; max-width: 980px; }
@@ -2029,14 +2030,17 @@ button.cpm-item { width: 100%; text-align: left; font: inherit; color: inherit; 
 /* Strict list: fixed columns, one line per text, every row the same height. */
 .un-table { table-layout: fixed; min-width: 1110px; }
 .un-table .inv-th { white-space: nowrap; overflow: hidden; }
+.un-table .inv-row:focus { outline: none; }
+.un-table .inv-row:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
 .un-table .inv-row td { height: 56px; padding-top: 8px; padding-bottom: 8px; white-space: nowrap; overflow: hidden; }
 .un-strict { table-layout: fixed; min-width: 640px; }
 .un-strict td { white-space: nowrap; overflow: hidden; }
-.un-boxes .count-pill { flex: 1 1 78px; min-width: 78px; height: 62px; padding: 11px 4px; overflow: hidden; }
-.un-boxes .count-pill .num { font-size: 20px; }
-.un-boxes .count-pill .lbl { font-size: 9.5px; letter-spacing: .02em; }
+/* A few filter boxes keep Direct's natural size; the long stage row shares the full width instead. */
+.un-boxes-fill .count-pill { flex: 1 1 78px; min-width: 78px; height: 62px; padding: 11px 4px; overflow: hidden; }
+.un-boxes-fill .count-pill .num { font-size: 20px; }
+.un-boxes-fill .count-pill .lbl { font-size: 9.5px; letter-spacing: .02em; }
 .count-pill .slide-text { flex: none; line-height: 1.4; }
-.un-boxes .stage-pills { gap: 7px; }
+.un-boxes-fill .stage-pills { gap: 7px; }
 /* Number on the left, label and detail beside it. */
 .un-tile { flex: 1 1 200px; min-width: 0; height: 54px; flex-direction: row; justify-content: flex-start; gap: 12px; padding: 0 16px; text-align: left; overflow: hidden; }
 .un-tile .num { flex: none; }
@@ -2097,3 +2101,39 @@ button.cpm-item { width: 100%; text-align: left; font: inherit; color: inherit; 
 .mr-strong { color: var(--green-fg); background: var(--green-bg); }
 .mr-done td { height: 56px; padding: 8px 12px; border-bottom: 1px solid var(--hairline); color: var(--text-2); white-space: nowrap; overflow: hidden; }
 @media (max-width: 1100px) { .mr-cols { grid-template-columns: minmax(0, 1fr); } .mr-panel { order: -1; position: static; } }
+
+/* ── approvals ────────────────────────────────────────────────────────── */
+.ap-modal { max-width: 560px; }
+.ap-head { margin-bottom: 2px; }
+.ap-open { display: inline-block; margin: 12px 0 0; padding-left: 0; }
+.ap-sub { font-size: 12.5px; margin-bottom: 12px; }
+.ap-prices { display: grid; grid-template-columns: auto auto 1fr; gap: 6px 18px; padding: 10px 12px; margin-bottom: 12px; background: var(--surface-2); border: 1px solid var(--border-2); border-radius: var(--r); }
+.ap-prices .field-lbl { display: block; white-space: nowrap; }
+.ap-prices strong { font-family: 'Fraunces', serif; font-size: 16px; white-space: nowrap; }
+.ap-terms { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0 16px; }
+.ap-terms .field-row { margin-bottom: 8px; }
+.ap-papers { flex-wrap: wrap; margin: 2px 0 10px; }
+.ap-decided { padding: 10px 12px; margin-top: 4px; font-size: 13px; background: var(--surface-2); border-radius: var(--r-sm); }
+
+/* ── linked source: the one lead or submission the visit was booked from ── */
+.city-chip.src-linked { display: inline-flex; align-items: center; gap: 3px; background: var(--brand-soft); border-color: var(--brand); color: var(--brand-strong); }
+.city-chip.src-other { opacity: .65; }
+.city-chip.src-other.src-manual { color: var(--text-muted); }
+.src-banner { display: flex; align-items: center; gap: 9px; padding: 10px 12px; margin-bottom: 4px; font-size: 13px; color: var(--text-2); background: var(--brand-softer); border: 1px solid var(--brand); border-radius: var(--r); }
+.src-banner strong { color: var(--text); }
+.src-none { background: var(--surface-2); border-color: var(--border); color: var(--text-muted); }
+.src-dot { display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--border); background: var(--surface); color: #fff; vertical-align: middle; }
+.src-dot-on { border-color: var(--brand); background: var(--brand); }
+.src-table { min-width: 680px; }
+.src-table th:first-child, .src-table td:first-child { width: 36px; padding-left: 4px; padding-right: 0; }
+.src-table .src-on td { background: var(--brand-softer); color: var(--text); font-weight: 600; }
+.src-table .src-on td:first-child { box-shadow: inset 3px 0 0 var(--brand); padding-left: 10px; }
+.src-tag { color: var(--brand-strong); font-weight: 600; }
+
+/* ── channel partners ─────────────────────────────────────────────────── */
+.pt-sub { display: block; }
+.pt-kpis { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+.pt-kpis .stat-tile { padding: 10px 14px; gap: 2px; justify-content: flex-start; }
+.pt-kpis .st-num { font-size: 22px; }
+.pt-kpis .an-kpi-sub { white-space: nowrap; }
+.pt-calls { min-width: 520px; }

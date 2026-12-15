@@ -182,13 +182,13 @@ def _cell(v) -> str:
 def export():
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["ID", "Society", "Tower", "Unit", "City", "Micro market", "BHK", "Area sqft", "Sources", "CPs", "First CP", "Stage", "Detail",
+    w.writerow(["ID", "Society", "Tower", "Unit", "City", "Micro market", "BHK", "Area sqft", "Sources", "CPs", "First CP", "Linked source", "Stage", "Detail",
                 "Days in stage", "Owner", "Ask", "OH price", "Offer", "Follow-up", "Visit date"])
     now = datetime.now(timezone.utc)
     for u in _sorted(_filter(_data()["units"], request.args)):
         w.writerow([_cell(v) for v in (
             u["id"], u["society"], u["tower"], u["unit"], u["city"], u["micro_market"], u["bhk"], u["area"], ", ".join(sorted(_source(u))),
-            u["cp_count"], u["cp_code"], u["stage"], u["detail"], _days(u, now), u["owner"], u["ask"], u["oh_price"], u["offer"],
+            u["cp_count"], u["cp_code"], (u["linked"] or {}).get("ref"), u["stage"], u["detail"], _days(u, now), u["owner"], u["ask"], u["oh_price"], u["offer"],
             u["follow_up"], u["visit_date"])])
     return Response(buf.getvalue(), mimetype="text/csv")
 
