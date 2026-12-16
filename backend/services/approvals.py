@@ -20,12 +20,11 @@ TERMS = ("deal_token_amount", "performance_guarantee", "total_deposit", "refunda
 
 # Papers are reported as present or not; the files, bank and KYC values are never read.
 LIST_SQL = f"""
-SELECT p.uid, p.token_submitted_at, p.token_requested_by, p.assigned_by, p.token_approval, p.token_approval_by, p.token_approval_at,
+SELECT p.uid, p.token_requested_by, p.assigned_by, p.token_approval, p.token_approval_by, p.token_approval_at,
        p.demand_price, p.offer_price, p.guaranteed_sale_price, p.token_is_draft, p.cp_code, p.cp_name, {", ".join("p." + t for t in TERMS)},
        COALESCE(p.owner_pan_url, '') <> '' AND COALESCE(p.owner_aadhaar_front_url, '') <> '' AS kyc, COALESCE(p.cheque_image_url, '') <> '' AS cheque,
-       p.has_loan, p.documents_available, p.token_remarks, s.supply_status, n.note AS remark
+       p.has_loan, p.documents_available, p.token_remarks, n.note AS remark
 FROM properties p
-LEFT JOIN cp_inventory_status s USING (uid)
 LEFT JOIN LATERAL (SELECT note FROM property_notes WHERE uid = p.uid AND deleted_at IS NULL AND note LIKE '{REMARK_PREFIX}%'
                    ORDER BY created_at DESC, id DESC LIMIT 1) n ON p.token_approval = 'not_approved'
 WHERE p.token_submitted_at IS NOT NULL AND p.replicated IS NOT TRUE"""
@@ -52,11 +51,14 @@ def rows(by_ref: dict) -> list[dict]:
     """Every token request in a queue, re-read every minute; flat details come from the merged flats."""
     out = []
     for r in _requests.get():
-        stage, detail = FORMS_STAGE.get(r["supply_status"] or "", (LOST, r["supply_status"]))
-        at = aware(r["token_submitted_at"])
-        q = queue(r["token_approval"], stage, detail, at.astimezone(IST).date())
         u = by_ref.get(r["uid"].upper())
-        if not q or not u:
+        rec = next((x for x in u["records"] if x["ref"] == r["uid"]), None) if u else None
+        if not rec or not rec["token_at"]:            # a test deal, or the request mail hasn't gone out
+            continue
+        at = rec["token_at"]
+        stage, detail = FORMS_STAGE.get(rec["status"], (LOST, rec["status"]))
+        q = queue(r["token_approval"], stage, detail, at.astimezone(IST).date())
+        if not q:
             continue
         remark = (r["remark"] or "").removeprefix(REMARK_PREFIX) or None
         out.append({

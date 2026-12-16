@@ -5,11 +5,13 @@ import { toast } from '../utils/toast.js';
 const BASE = import.meta.env.VITE_API_BASE || '';
 
 let token = null;
+let expiresAt = Infinity;   // ms, from the token itself
 // Guards the expiry notice: parallel 401s must not stack toasts/redirects.
 let expiredFired = false;
 
 export function setAuthToken(t) {
   token = t;
+  expiresAt = t ? JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).exp * 1000 : Infinity;
   if (t) expiredFired = false;   // fresh session — re-arm the expiry notice
   // User changed (login/logout) — drop everything cached for the old identity.
   epoch += 1;
@@ -17,11 +19,20 @@ export function setAuthToken(t) {
   inflight.clear();
 }
 
-// A 401 while we still hold a token = the server killed the session. Say so once,
+// Log out by itself when the session runs out, even on a page nobody is touching.
+// A repeating check, not one long timer: those stop while a laptop sleeps.
+function checkExpiry() { if (Date.now() >= expiresAt) sessionExpired(); }
+setInterval(checkExpiry, 15_000);
+document.addEventListener('visibilitychange', checkExpiry);
+
+// The session ran out, or a 401 while we still hold a token = the server killed it. Say so once,
 // then let AuthContext drop auth so RequireAuth lands the user on /login. A soft
 // redirect (not location.reload) keeps the toast alive across the route change.
 function sessionExpired() {
   if (expiredFired) return;
+  // Already logged in again in another tab: carry on with that session.
+  const stored = localStorage.getItem('scrm_token');
+  if (stored && stored !== token) { setAuthToken(stored); return; }
   expiredFired = true;
   toast('Session expired. Please login again.', 'error');
   window.dispatchEvent(new CustomEvent('auth:expired'));
@@ -62,6 +73,7 @@ async function download(path) {
   if (token) headers.Authorization = `Bearer ${token}`;
   const res = await fetch(BASE + path, { method: 'GET', headers });
   if (!res.ok) {
+    if (res.status === 401 && token) sessionExpired();
     const text = await res.text();
     const err = new Error(`HTTP ${res.status}`);
     err.status = res.status;

@@ -34,12 +34,12 @@ STAGES = ("New", "Contacted", "Qualified", "Visit scheduled", "Visit done", "Neg
 RANK = {s: i for i, s in enumerate(STAGES)}
 FUTURE, LOST = "Future prospect", "Lost"
 PRE_VISIT = RANK["Qualified"]
-OH_AREA_TOLERANCE = 50       # sqft, same as the CP portal's price match
+OH_AREA_TOLERANCE = 50       # sqft. OH price = Direct's rule: same society, same BHK, nearest priced area within this
 ASK_CONFLICT = 0.10          # asks further apart than this are flagged
 ASK_WINDOW = timedelta(days=90)
 MIN_FORMS_ASK = 1_000_000     # a Forms ask under ₹10 L is a typing slip ('1' for 1 Cr): use the lead's ask instead
 
-# Closure Tracker status (cp_inventory_status.supply_status) → (stage, detail)
+# Closure Tracker status (see tracker_status) → (stage, detail)
 FORMS_STAGE = {
     "Visit Scheduled": ("Visit scheduled", None), "Visit Completed": ("Visit done", None),
     "Negotiation": ("Negotiation", None), "Followup": ("Negotiation", "Follow-up"),
@@ -70,7 +70,7 @@ LEFT JOIN users u ON u.id = i.assigned_rm_ids[1]
 LEFT JOIN (SELECT entity_id, max(created_at) AS at FROM activity_log
            WHERE entity_type = 'inventory' AND field = 'stage' GROUP BY 1) s ON s.entity_id = i.oh_id
 WHERE NOT i.consider_deleted AND i.oh_id IS NOT NULL"""
-PRICE_SQL = "SELECT city, society, area_sqft, acq_price FROM oh_pricing WHERE acq_price IS NOT NULL AND area_sqft IS NOT NULL"
+PRICE_SQL = "SELECT city, society, bhk, area_sqft, acq_price FROM oh_pricing WHERE acq_price IS NOT NULL AND area_sqft IS NOT NULL"
 CP_SQL = """
 SELECT s.id, s.public_id, COALESCE(s.city, ci.name) AS city, COALESCE(NULLIF(s.society, ''), s.society_name) AS society,
        s.tower, s.unit_no, s.bhk, s.sqft, s.floor, s.asking_price, s.status, s.status_reason, s.submitted_at,
@@ -86,9 +86,14 @@ FORMS_SQL = """
 SELECT p.uid, p.lead_id, p.source, p.city, p.society_name AS society, p.tower_no AS tower, p.unit_no, p.configuration,
        p.area_sqft, p.floor, p.demand_price, p.offer_price, p.guaranteed_sale_price, p.contact_no, p.owner_broker_name, p.assigned_by, p.field_exec,
        p.schedule_date, p.schedule_time, p.followup_dates, p.created_at, p.schedule_submitted_at, p.visit_submitted_at,
-       p.token_submitted_at, p.token_deal_submitted_at, p.ama_submitted_at, p.pending_request_submitted_at,
-       p.final_submitted_at, p.listing_submitted_at, p.status_override_at, p.token_approval, p.visit_date_history, p.cancel_reason, s.supply_status
-FROM properties p LEFT JOIN cp_inventory_status s USING (uid)
+       p.token_submitted_at, p.token_deal_submitted_at, p.ama_submitted_at, p.pending_request_submitted_at, p.cp_bill_submitted_at,
+       p.final_submitted_at, p.listing_submitted_at, p.status_override, p.status_override_at, p.is_dead, p.is_token_refunded, p.poc_comments_at,
+       p.token_approval, p.visit_date_history, p.cancel_reason, p.token_request_email_sent, p.ama_date, COALESCE(p.signed_ama_url, '') <> '' AS ama_uploaded,
+       l.visit_first, l.token_mailed
+FROM properties p
+LEFT JOIN (SELECT uid, min(created_at) FILTER (WHERE action <> 'email_token_request') AT TIME ZONE 'Asia/Kolkata' AS visit_first,
+                  min(created_at) FILTER (WHERE action = 'email_token_request') AT TIME ZONE 'Asia/Kolkata' AS token_mailed
+           FROM activity_logs WHERE action IN ('visit_submitted', 'visit_resubmitted', 'email_token_request') GROUP BY uid) l USING (uid)
 WHERE p.replicated IS NOT TRUE"""
 SOCIETY_SQL = "SELECT city, society_name, micro_market, category FROM master_societies"
 
@@ -151,6 +156,39 @@ def aware(v):
     return datetime.combine(v, time(), IST) if isinstance(v, date) else None
 
 
+# ── the Closure Tracker's status ─────────────────────────────────────
+
+_AUTO = (("listing_submitted_at", "Listed"), ("final_submitted_at", "Key Handover"), ("cp_bill_submitted_at", "AMA Signed"),
+         ("pending_request_submitted_at", "AMA Signed"), ("ama_submitted_at", "AMA Req"), ("token_deal_submitted_at", "Token Transferred"),
+         ("token_submitted_at", "Token Requested"), ("visit_submitted_at", "Visit Completed"), ("schedule_submitted_at", "Visit Scheduled"))
+_STATUS_RANK = {"Visit Scheduled": 1, "Visit Completed": 2, "Followup": 3, "Future Prospect": 3, "Price High": 3, "Negotiation": 4, "Token Requested": 5,
+                "Token Transferred": 6, "AMA Req": 7, "AMA Signed": 9, "Key Handover": 10, "Listed": 11}
+_TERMINAL = {"Dead - Legal", "Dead - Sold", "Dead - Not Interested", "Duplicacy", "OH Rejected", "Seller Rejected"}
+
+
+def tracker_status(r) -> str:
+    """What the Closure Tracker shows (getStatus in its public/helpers.js). Not cp_inventory_status: that copy lets an old
+    'Negotiation' label win over a refunded token, and keeps a visit cancelled after someone revived the lead."""
+    manual = r["status_override"] or ""
+    if r["is_dead"] and not _revived(r, manual):
+        return "Visit Cancelled"
+    if r["is_token_refunded"] or manual == "Cancelled Post Token":
+        return "Cancelled Post Token"
+    auto = next((name for col, name in _AUTO if r[col]), "")
+    return manual if manual in _TERMINAL or manual and _STATUS_RANK.get(manual, 0) >= _STATUS_RANK.get(auto, 0) else auto
+
+
+def _revived(r, manual: str) -> bool:
+    """A status picked by hand after the visit was cancelled puts the lead back in play."""
+    if not manual or not r["status_override_at"]:
+        return False
+    try:
+        cancelled = datetime.fromisoformat(str((r["visit_date_history"] or {}).get("cancelled_on") or "").replace("Z", "+00:00"))
+    except ValueError:
+        return True
+    return aware(r["status_override_at"]) > aware(cancelled)
+
+
 def current_follow_up(history):
     """The latest entry of followup_dates; an entry with a blank date clears it."""
     last = history[-1].get("date") if isinstance(history, list) and history else None
@@ -162,10 +200,10 @@ def current_follow_up(history):
 
 # ── the three record shapes → one ────────────────────────────────────
 
-def _forms_stage_at(r, stage):
-    at = {"Visit scheduled": r["schedule_submitted_at"], "Visit done": r["visit_submitted_at"],
-          "Token": r["token_deal_submitted_at"] if r["supply_status"] == "Token Transferred" else r["token_submitted_at"],
-          "AMA": r["pending_request_submitted_at"] if r["supply_status"] == "AMA Signed" else r["ama_submitted_at"],
+def _forms_stage_at(r, stage, status):
+    at = {"Visit scheduled": r["schedule_submitted_at"], "Visit done": r["visit_first"] or r["visit_submitted_at"],
+          "Token": r["token_deal_submitted_at"] if status == "Token Transferred" else r["token_mailed"] or r["token_submitted_at"],
+          "AMA": r["pending_request_submitted_at"] or r["cp_bill_submitted_at"] if status == "AMA Signed" else r["ama_submitted_at"],
           "Handover": r["final_submitted_at"], "Listed": r["listing_submitted_at"]}.get(stage)
     return aware(at or r["status_override_at"] or r["created_at"])
 
@@ -179,7 +217,9 @@ def from_direct(r) -> dict:
             "tower": clean(r["tower"]), "unit": clean(r["unit_no"]), "bhk": bhk(r["bedrooms"]), "area": r["area_sqft"],
             "floor": clean(r["floor"]), "ask": r["price"], "offer": None, "stage": stage, "detail": detail,
             "stage_at": aware(r["stage_at"] or r["created_at"]), "at": aware(r["created_at"]),
-            "owner": r["owner"], "follow_up": r["follow_up_at"], "channel": "Direct",
+            "owner": r["owner"], "channel": "Direct",
+            # Direct fills this date on every lead; only these two stages are follow-ups.
+            "follow_up": r["follow_up_at"] if r["stage"] in ("call_not_received", "follow_up") else None,
             "seller": r["seller_name"], "phone": phone10(r["seller_phone"]), "dup": r["stage_reason"] == "invalid_duplicate"}
 
 
@@ -198,20 +238,28 @@ def from_cp(r) -> dict:
 
 
 def from_forms(r) -> dict:
-    status = r["supply_status"] or ""
+    status = tracker_status(r)
+    # Forms stamps its dates again on every re-submission, so what counts is the first time, from its log.
+    # A token is requested when the mail goes out; an AMA is signed on the AMA's own date (both as Transaction Management counts them).
+    done = r["visit_submitted_at"] and (r["visit_first"] or r["visit_submitted_at"])
+    token = r["token_mailed"] or (r["token_submitted_at"] if r["token_request_email_sent"] else None)
+    # The POC writing a comment on or after the follow-up day clears it.
+    follow, commented = current_follow_up(r["followup_dates"]), aware(r["poc_comments_at"])
+    if follow and commented and commented.astimezone(IST).date() >= follow:
+        follow = None
     stage, detail = FORMS_STAGE.get(status, (LOST, status or None))
     if status == "Token Requested":
         detail = {"approved": "Token approved", "not_approved": "Token not approved"}.get(r["token_approval"], "Approval pending")
     return {"kind": "F", "ref": r["uid"], "lead_id": r["lead_id"], "city": r["city"], "society": r["society"],
             "tower": clean(r["tower"]), "unit": clean(r["unit_no"]), "bhk": bhk(r["configuration"]), "area": r["area_sqft"],
             "floor": clean(r["floor"]), "ask": ask if (ask := rupees(r["demand_price"]) or 0) >= MIN_FORMS_ASK else None, "offer": rupees(r["offer_price"]),
-            "stage": stage, "detail": detail, "stage_at": _forms_stage_at(r, stage), "at": aware(r["created_at"]),
-            "owner": r["assigned_by"], "follow_up": current_follow_up(r["followup_dates"]),
+            "stage": stage, "detail": detail, "stage_at": _forms_stage_at(r, stage, status), "at": aware(r["created_at"]),
+            "owner": r["assigned_by"], "follow_up": follow,
             "channel": "CP" if r["source"] == "CP" else "Direct", "seller": r["owner_broker_name"], "phone": phone10(r["contact_no"]),
             "visit_date": r["schedule_date"], "visit_time": r["schedule_time"],
             "field_exec": (r["field_exec"] or "").strip() or None, "booked_at": aware(r["schedule_submitted_at"]),
-            "done_at": aware(r["visit_submitted_at"]), "token_at": aware(r["token_submitted_at"]),
-            "signed_at": aware(r["pending_request_submitted_at"]), "sale_price": rupees(r["guaranteed_sale_price"]),
+            "done_at": aware(done), "token_at": aware(token), "paid_at": aware(r["token_deal_submitted_at"]), "status": status,
+            "signed_at": aware(r["ama_date"]) if r["ama_uploaded"] else None, "sale_price": rupees(r["guaranteed_sale_price"]),
             "moved": len((r["visit_date_history"] or {}).get("reschedules") or []), "cancel_reason": r["cancel_reason"], "dup": status == "Duplicacy"}
 
 
@@ -285,7 +333,9 @@ def merge(recs: list[dict], societies: dict, prices: dict, now: datetime) -> dic
     where = next((r for r in newest_first if r["tower"] and r["unit"]), lead)
     soc = societies.get((bucket(lead["city"]), norm(lead["society"])), {})
     area = first("area")
-    best = min(prices.get((bucket(lead["city"]), norm(lead["society"])), []), key=lambda p: abs(p[0] - area), default=None) if area else None
+    size = first("bhk")
+    priced = prices.get((bucket(lead["city"]), norm(lead["society"]), size), []) if area and size else []
+    best = min(priced, key=lambda p: abs(p[0] - area), default=None)
     oh = best[1] if best and abs(best[0] - area) <= OH_AREA_TOLERANCE else None
 
     cps = sorted((r for r in recs if r["kind"] == "C"), key=lambda r: r["at"] or now)
@@ -303,7 +353,7 @@ def merge(recs: list[dict], societies: dict, prices: dict, now: datetime) -> dic
         "id": next((r["ref"] for r in newest_first if r["kind"] == "F"), lead["ref"]),
         "society": soc.get("name") or lead["society"], "tower": where["tower"], "unit": where["unit"], "partial": partial,
         "city": bucket(lead["city"]), "micro_market": soc.get("micro_market"), "tier": soc.get("tier"),
-        "bhk": first("bhk"), "area": area, "floor": first("floor"),
+        "bhk": size, "area": area, "floor": first("floor"),
         "state": state, "stage": lead["stage"], "detail": lead["detail"], "stage_at": lead["stage_at"], "opened_at": opened,
         "channels": channels, "cp_count": len({r["cp_code"] for r in cps}) or int(not channels),
         "cp_code": cps[0]["cp_code"] if cps else None, "linked": linked,
@@ -341,12 +391,27 @@ def fetch() -> dict:
         (direct, price_rows), (subs,), (forms, society_rows) = d.result(), c.result(), f.result()
     prices = defaultdict(list)
     for p in price_rows:
-        prices[(bucket(p["city"]), norm(p["society"]))].append((p["area_sqft"], p["acq_price"]))
+        prices[(bucket(p["city"]), norm(p["society"]), bhk(p["bhk"]))].append((p["area_sqft"], p["acq_price"]))
     return {
         "records": without_tests([from_direct(r) for r in direct] + [from_cp(r) for r in subs] + [from_forms(r) for r in forms]), "prices": prices,
         "societies": {(bucket(s["city"]), norm(s["society_name"])): {
             "name": s["society_name"], "micro_market": s["micro_market"], "tier": s["category"]} for s in society_rows},
         "as_of": datetime.now(timezone.utc)}
+
+
+def forms_by_lead(records: list[dict]) -> dict[str, dict]:
+    """What Forms knows about each lead, for the Analytics pages: the portals hear of a visit or a token, but never that
+    a token was refunded. {lead_id: visited, paid (token), signed (AMA), live (still open), cancelled (after the token)}"""
+    out = {}
+    for r in records:
+        if r["kind"] == "F" and r["lead_id"]:
+            f = out.setdefault(r["lead_id"], dict.fromkeys(("visited", "paid", "signed", "live", "cancelled"), False))
+            f["visited"] |= bool(r["done_at"])
+            f["paid"] |= bool(r["paid_at"])
+            f["signed"] |= bool(r["signed_at"])
+            f["live"] |= r["stage"] in RANK
+            f["cancelled"] |= r["status"] == "Cancelled Post Token"
+    return out
 
 
 def assemble(raw: dict) -> dict:

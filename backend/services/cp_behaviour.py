@@ -12,6 +12,9 @@ Counting rules (from the report's notes):
   Offer implies a completed visit. Token/AMA come only from the current
   Closure sub-status (Token Transferred / AMA Req → token; AMA Signed,
   Key Handover, Listed → AMA).
+- Where the unit has a Forms record, Forms decides (units.forms_by_lead): visit done, token paid, AMA signed, and
+  whether the deal is still alive. The portal keeps showing a deal as open after its token is refunded.
+- Units and CPs made for testing are left out.
 - CP cohort = furthest level of any of the CP's unique units.
 - CPs are placed in the city where they submitted the most units.
 """
@@ -20,6 +23,8 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from statistics import median, quantiles
+
+from .units import forms_by_lead
 
 IST = timezone(timedelta(hours=5, minutes=30))
 CITIES = ("Noida", "Gurgaon", "Ghaziabad")
@@ -33,7 +38,7 @@ TOKEN_REASONS = {"Token Transferred", "AMA Req"}
 SELLER_REASONS = {"Seller Rejected", "Dead - Not Interested", "Dead - Sold", "Hold", "Dead - Legal"}
 
 UNITS_SQL = """
-SELECT s.id, s.cp_id, COALESCE(s.city, c.name) AS city,
+SELECT s.id, COALESCE(s.public_id, 'S' || s.id) AS ref, s.cp_id, COALESCE(s.city, c.name) AS city,
        COALESCE(NULLIF(s.society, ''), s.society_name) AS society,
        s.status, s.status_reason, s.submitted_at, s.asking_price, s.occupancy_status,
        e.vr_at, e.vs_at, e.vc_at, e.offer_at, e.closure_at
@@ -49,14 +54,14 @@ LEFT JOIN (
   FROM submission_events se
   GROUP BY se.submission_id
 ) e ON e.submission_id = s.id
-WHERE s.deleted_at IS NULL
+WHERE s.deleted_at IS NULL AND s.cp_id NOT IN (SELECT id FROM channel_partners WHERE name ~* '\\mtest\\M')
 """
 
 CPS_SQL = """
 SELECT cp.id, cp.created_at, COALESCE(cp.city, c.name) AS city,
        lower(coalesce(cp.company, '')) = 'individual' AS individual
 FROM channel_partners cp LEFT JOIN cities c ON c.id = cp.city_id
-WHERE COALESCE(cp.role, 'cp') = 'cp' AND NOT COALESCE(cp.is_admin, FALSE)
+WHERE COALESCE(cp.role, 'cp') = 'cp' AND NOT COALESCE(cp.is_admin, FALSE) AND COALESCE(cp.name, '') !~* '\\mtest\\M'
 """
 
 
@@ -67,6 +72,12 @@ def extract(conn) -> tuple[list[dict], list[dict]]:
         cur.execute(CPS_SQL)
         cps = cur.fetchall()
     return units, cps
+
+
+def add_forms(units: list[dict], records: list[dict]) -> list[dict]:
+    """Each unit with what Forms knows about it (None before a visit is booked). `records` has no test units, so they drop out here."""
+    real, forms = {r["ref"] for r in records if r["kind"] == "C"}, forms_by_lead(records)
+    return [{**u, "forms": forms.get(u["ref"])} for u in units if u["ref"] in real]
 
 
 # ── unit classification ──────────────────────────────────────────────
@@ -89,6 +100,8 @@ def current_level(status, reason) -> int:
 
 
 def level(u) -> int:
+    if f := u["forms"]:
+        return AMA if f["signed"] else TOKEN if f["paid"] else VC if f["visited"] else VS
     lv = current_level(u["status"], u["status_reason"])
     if u["vc_at"] or u["closure_at"]:
         lv = max(lv, VC)
@@ -103,7 +116,12 @@ def outcome(u) -> str:
     s, r = u["status"], u["status_reason"]
     if is_dup(u):
         return "Duplicate"
-    if u["level"] >= TOKEN:
+    f = u["forms"] or {"live": False, "cancelled": False}
+    if f["live"]:
+        return "Closed – won" if u["level"] >= TOKEN else "Open"
+    if f["cancelled"] or r == "Cancelled Post Token":
+        return "Cancelled after token"
+    if u["level"] >= TOKEN and s != "Rejected":
         return "Closed – won"
     if s == "Visit Cancelled" or (s == "Rejected" and r == "Visit Cancelled"):
         return "Visit cancelled"
@@ -399,7 +417,7 @@ def compute(units: list[dict], cps: list[dict], now: datetime | None = None) -> 
     data["societies"] = rows
 
     # Outcome mix (unit city, all submissions incl. duplicates).
-    order = ("Duplicate", "OH rejected", "Seller dropped / sold", "Price rejected", "Open", "Visit cancelled", "Closed – won", "Other rejected")
+    order = ("Duplicate", "OH rejected", "Seller dropped / sold", "Price rejected", "Open", "Visit cancelled", "Closed – won", "Cancelled after token", "Other rejected")
 
     def outcome_rows(city, in_u, _):
         us = [u for u in units if in_u(u)]

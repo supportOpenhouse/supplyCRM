@@ -15,6 +15,7 @@ from .. import config
 from ..db import get_conn, get_cp_conn
 from ..services import cp_behaviour, direct_funnel
 from .auth import require_auth
+from .units import _data
 
 bp = Blueprint("analytics", __name__, url_prefix="/api/analytics")
 
@@ -29,15 +30,16 @@ def _build_cp() -> dict:
         units, cps = cp_behaviour.extract(conn)
     finally:
         conn.close()
-    return cp_behaviour.compute(units, cps)
+    return cp_behaviour.compute(cp_behaviour.add_forms(units, _data()["raw"]["records"]), cps)
 
 
 def _build_direct() -> dict:
     conn = get_conn()
     try:
-        return {"leads": direct_funnel.extract(conn)}
+        leads = direct_funnel.extract(conn)
     finally:
         conn.close()
+    return {"leads": direct_funnel.add_forms(leads, _data()["raw"]["records"])}
 
 
 _BUILDERS = {"cp": _build_cp, "direct": _build_direct}

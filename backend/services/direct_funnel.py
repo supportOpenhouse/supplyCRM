@@ -16,6 +16,8 @@ assignment and CNR totals within drift).
 """
 from __future__ import annotations
 
+from .units import forms_by_lead
+
 SINCE = "2026-07-01"
 
 LEADS_SQL = """
@@ -42,7 +44,7 @@ agg AS (
   WHERE a.entity_type = 'inventory' AND a.created_at >= %(since)s
   GROUP BY a.entity_id
 )
-SELECT inv.city, inv.posting_date, inv.created_at AS created,
+SELECT inv.oh_id, inv.city, inv.posting_date, inv.created_at AS created,
   COALESCE(agg.first_real_assign, inv.created_at) AS first_assigned,
   inv.assigned_at, COALESCE(inv.rm_name, 'Unallocated') AS rm, agg.first_touch, agg.first_connect,
   COALESCE(agg.cnr, 0) AS cnr, inv.stage, inv.stage_reason,
@@ -50,6 +52,18 @@ SELECT inv.city, inv.posting_date, inv.created_at AS created,
 FROM inv LEFT JOIN agg ON agg.entity_id = inv.oh_id
 WHERE NOT inv.consider_deleted
 """
+
+
+def add_forms(leads: list[dict], records: list[dict]) -> list[dict]:
+    """`visited`: did Forms record the visit (None = no Forms record, so the stage decides). `cancelled`: the token was refunded
+    and nothing else is live; Direct still shows these as pipeline. Test leads drop out."""
+    real, forms = {r["ref"] for r in records if r["kind"] == "D"}, forms_by_lead(records)
+    out = []
+    for l in leads:
+        if l["oh_id"] in real:
+            f = forms.get(l["oh_id"])
+            out.append({**{k: v for k, v in l.items() if k != "oh_id"}, "visited": f and f["visited"], "cancelled": bool(f) and f["cancelled"] and not f["live"]})
+    return out
 
 
 def extract(conn) -> list[dict]:

@@ -80,10 +80,11 @@ export function prep(leads) {
       connectH: Number.isFinite(conn) && !unassigned ? (conn - asgAt) / H : NaN,
       called: Number.isFinite(touch) || connected || !['lead', 'active'].includes(stage),
       connected, visitSched,
-      visitDone: visitSched && DONE_STAGES.includes(stage),
-      won: WON.includes(stage),
+      // Forms knows whether the visit happened and whether the token was refunded; the lead's stage doesn't.
+      visitDone: r.visited ?? (visitSched && DONE_STAGES.includes(stage)),
+      won: WON.includes(stage) && !r.cancelled,
       cnr: Number(r.cnr) || 0,
-      bucket: bucket(stage, reason),
+      bucket: r.cancelled ? 'rejected_post_visit' : bucket(stage, reason),
     };
   });
   return { rows, snap };

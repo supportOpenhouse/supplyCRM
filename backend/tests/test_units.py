@@ -74,10 +74,12 @@ def test_prices_and_flags():
     day = date(2026, 12, 1)
     assert one(rec("F", "F1", "Negotiation", follow_up=day))["follow_up"] == day
     assert one(rec("F", "F1", "AMA", follow_up=day))["follow_up"] is None       # left over from the negotiation
-    key = ("Gurgaon", u.norm("Mapsko Paradise"))
-    m = u.merge([rec("D", "D1", "New")], {}, {key: [(1300, 5), (1335, 9), (2000, 7)]}, NOW)
+    key, two = ("Gurgaon", u.norm("Mapsko Paradise"), "3"), ("Gurgaon", u.norm("Mapsko Paradise"), "2")
+    m = u.merge([rec("D", "D1", "New")], {}, {key: [(1300, 5), (1335, 9), (2000, 7)], two: [(1340, 4)]}, NOW)
     assert m["oh_price"] == 9
     assert u.merge([rec("D", "D1", "New", area=1600)], {}, {key: [(1335, 9)]}, NOW)["oh_price"] is None
+    assert u.merge([rec("D", "D1", "New")], {}, {two: [(1340, 4)]}, NOW)["oh_price"] is None       # right size, another BHK
+    assert u.merge([rec("D", "D1", "New", bhk=None)], {}, {key: [(1340, 9)]}, NOW)["oh_price"] is None
     assert one(rec("C", "C1", "New"), rec("C", "C2", "New", ask=12_000_000))["ask_conflict"]
     assert not one(rec("C", "C1", "New"), rec("C", "C2", "New", ask=12_000_000, days=200))["ask_conflict"]
 
@@ -88,7 +90,42 @@ def test_test_records_are_dropped():
     assert [r["ref"] for r in u.without_tests(recs)] == ["real", "ok"]
 
 
+def forms(**kw):
+    base = dict.fromkeys(("uid lead_id source city society tower unit_no configuration area_sqft floor demand_price offer_price guaranteed_sale_price contact_no owner_broker_name "
+                          "assigned_by field_exec schedule_date schedule_time followup_dates created_at schedule_submitted_at visit_submitted_at token_submitted_at "
+                          "token_deal_submitted_at ama_submitted_at pending_request_submitted_at cp_bill_submitted_at final_submitted_at listing_submitted_at status_override "
+                          "status_override_at is_dead is_token_refunded poc_comments_at token_approval visit_date_history cancel_reason token_request_email_sent ama_date "
+                          "ama_uploaded visit_first token_mailed").split())
+    return {**base, "uid": "F1", "schedule_submitted_at": NOW, **kw}
+
+
+def test_tracker_status():
+    st = lambda **kw: u.tracker_status(forms(**kw))
+    day = lambda n: datetime(2026, 12, n)
+    assert st() == "Visit Scheduled" and st(visit_submitted_at=NOW, token_submitted_at=NOW) == "Token Requested"
+    # An old hand-picked label never beats a refund, but does beat a lower automatic stage.
+    assert st(status_override="Negotiation", token_submitted_at=NOW, is_token_refunded=True) == "Cancelled Post Token"
+    assert st(status_override="Negotiation", visit_submitted_at=NOW) == "Negotiation" and st(status_override="Negotiation", token_submitted_at=NOW) == "Token Requested"
+    assert st(status_override="Dead - Sold", listing_submitted_at=NOW) == "Dead - Sold"
+    # Cancelled visit: dead, unless a status was picked after the cancellation.
+    gone = {"is_dead": True, "visit_date_history": {"cancelled_on": "2026-12-05T10:00:00Z"}}
+    assert st(**gone) == st(**gone, status_override="Followup", status_override_at=day(4)) == "Visit Cancelled"
+    assert st(**gone, status_override="Followup", status_override_at=day(6)) == "Followup"
+
+
+def test_forms_dates():
+    early, late = datetime(2026, 10, 5, 8, tzinfo=timezone.utc), datetime(2026, 12, 5, 8, tzinfo=timezone.utc)
+    r = u.from_forms(forms(visit_submitted_at=late, visit_first=early, token_submitted_at=late, token_mailed=early, token_request_email_sent=True,
+                           pending_request_submitted_at=late, ama_date=date(2026, 11, 2), ama_uploaded=True))
+    assert r["done_at"] == r["token_at"] == early and r["signed_at"].date() == date(2026, 11, 2)            # re-submitting moves nothing
+    r = u.from_forms(forms(token_submitted_at=late, ama_date=date(2026, 11, 2)))
+    assert r["token_at"] is None and r["signed_at"] is None                                                 # mail not sent; no signed copy
+    follow = {"visit_submitted_at": NOW, "followup_dates": [{"date": "2026-12-10"}]}
+    assert u.from_forms(forms(**follow))["follow_up"] == date(2026, 12, 10) == u.from_forms(forms(**follow, poc_comments_at=datetime(2026, 12, 9, 9)))["follow_up"]
+    assert u.from_forms(forms(**follow, poc_comments_at=datetime(2026, 12, 10, 1)))["follow_up"] is None
+
+
 if __name__ == "__main__":
-    for f in (test_normalising, test_test_records_are_dropped, test_grouping, test_stage_rules, test_linked_source, test_prices_and_flags):
+    for f in (test_normalising, test_test_records_are_dropped, test_tracker_status, test_forms_dates, test_grouping, test_stage_rules, test_linked_source, test_prices_and_flags):
         f()
     print("ok")

@@ -10,7 +10,7 @@ def unit(cp_id, status, reason=None, city="Noida", **ev):
     return {"id": None, "cp_id": cp_id, "city": city, "society": "Soc A", "status": status,
             "status_reason": reason, "submitted_at": T0, "asking_price": 1e7, "occupancy_status": "Vacant",
             "vr_at": ev.get("vr"), "vs_at": ev.get("vs"), "vc_at": ev.get("vc"),
-            "offer_at": ev.get("offer"), "closure_at": ev.get("closure")}
+            "offer_at": ev.get("offer"), "closure_at": ev.get("closure"), "forms": ev.get("forms")}
 
 
 def test_rules():
@@ -45,6 +45,22 @@ def test_rules():
     assert tat["Visit scheduled → Completed"]["n"] == 2
 
 
+def test_forms_decides():
+    def check(status, reason, **f):
+        u = unit(1, status, reason, vs=T0, vc=T0, forms={**dict.fromkeys(("visited", "paid", "signed", "live", "cancelled"), False), **f})
+        u["level"] = cb.level(u)
+        return u["level"], cb.outcome(u)
+    assert check("Offer", "Negotiation", visited=True, paid=True, cancelled=True) == (cb.TOKEN, "Cancelled after token")      # refunded, portal still says Offer
+    assert check("Visit Cancelled", None, visited=True, paid=True, signed=True, live=True) == (cb.AMA, "Closed – won")          # a second visit went through
+    assert check("Offer", "Negotiation", visited=True, live=True) == (cb.VC, "Open")
+    assert check("Rejected", "OH Rejected") == (cb.VS, "OH rejected")                                                          # booked, never visited
+    assert check("Rejected", "Dead - Sold", visited=True, paid=True, signed=True) == (cb.AMA, "Seller dropped / sold")
+    recs = [{"kind": "C", "ref": "C1"}, {"kind": "F", "ref": "F1", "lead_id": "C1", "done_at": T0, "paid_at": None, "signed_at": None, "stage": "Visit done", "status": "Visit Completed"}]
+    out = cb.add_forms([{"ref": "C1"}, {"ref": "test"}], recs)
+    assert len(out) == 1 and out[0]["forms"] == {"visited": True, "paid": False, "signed": False, "live": True, "cancelled": False}
+
+
 if __name__ == "__main__":
     test_rules()
+    test_forms_decides()
     print("ok")

@@ -1,9 +1,9 @@
 """Performance: visits, tokens and signed AMAs per place and per person, one month against the one before.
 
 Every event is a Forms record's own date, so a month never changes because a deal later moved on:
-  visits   visit form submitted
-  tokens   token requested (approvals have only been recorded since November 2026)
-  signed   signed AMA recorded
+  visits   visit form first submitted
+  tokens   token first requested, i.e. the first Token Request mail (approvals have only been recorded since November 2026)
+  signed   the AMA's own date, once the signed copy is in
   value    guaranteed sale price of the tokens requested
 The person is the deal owner on the Forms record. Managers and admins (by their role in either portal) are not listed as
 people, but their deals stay in the totals and places. There are no targets: none are stored in any portal.
