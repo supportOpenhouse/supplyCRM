@@ -15,7 +15,7 @@ The matching and stage rules are at the top of `backend/services/units.py`. The 
 **Visits** (admins, read-only): week by field exec, today, overdue and completion, derived from the same merged flats (`backend/services/visits.py`).
 
 **Price checks** (admins): after a visit, a POC from another micro market finds 5 brokers' listings for that society on the online portals, calls them on their own phone, writes down the answers and settles a price band (`backend/services/price_checks.py`).
-A job hands out the checks every 10 minutes. The Supply Closure Tracker opens the same screen in a popup (`docs/supply-tracker-price-check.md`); both sides need the same `SUPPLY_CRM_KEY`. Going live: deploy, and create the `supply-crm-price-checks` cron from `backend/render.yaml` with `PROPERTIES_DB_URL` and `PRICE_CHECKS_FROM` (visits completed from that moment on get a check).
+A job hands out the checks every 10 minutes. The Supply Closure Tracker opens the same screen in a popup (`docs/supply-tracker-price-check.md`); both sides need the same `SUPPLY_CRM_KEY`. Going live: deploy, and create the `supply-crm-price-checks` cron from `backend/render.yaml` with `PROPERTIES_DB_URL` and `PRICE_CHECKS_FROM` (visits completed from that moment on get a check: set it to 2 days before go-live).
 
 **Match review** (admins): pairs that are probably one flat (`backend/services/matches.py`). Answers are saved in `supplycrm_match_decisions` and change how the CRM merges flats; the portals' own tables are not touched.
 

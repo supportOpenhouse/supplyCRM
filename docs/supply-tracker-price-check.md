@@ -25,7 +25,7 @@ The Tracker can build its part now against sample data, and test it end to end o
 
 - One check covers every flat of the same society and BHK for 15 days. A lead can therefore show a check that was done for a different OH ID.
 - The assigned POC had no visit in that micro market in the last 60 days. They can be from any city. The person with the fewest open checks gets it, and the same city only breaks a tie.
-- A check is due 48 hours after the visit was completed.
+- A check is due 48 hours after it is created, which is within 10 minutes of the visit being completed. Visits completed in the 2 days before go-live also get a check.
 
 ## What the Tracker builds
 

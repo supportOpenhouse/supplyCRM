@@ -50,6 +50,6 @@ services:
         value: 3.12.7
       - key: PROPERTIES_DB_URL
         sync: false
-      # Visits completed from this moment on get a check, e.g. 2026-12-18T09:00+05:30. Unset = the job fails and saves nothing.
+      # Visits completed from this moment on get a check, e.g. 2026-12-16T09:00+05:30 (go-live minus 2 days). Unset = the job fails and saves nothing.
       - key: PRICE_CHECKS_FROM
         sync: false

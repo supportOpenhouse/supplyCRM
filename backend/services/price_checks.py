@@ -9,7 +9,7 @@ Who gets what (user, Dec 16 2026):
 - Managers and admins are never picked.
 - Brokers come from the portals only, never from our channel partner list. POCs call on their own phone and write down the answers:
   nothing here proves a call was made, or how long it was.
-- Due 48 hours after the visit. It closes with 5 different brokers, each with the price they quoted. With fewer, a manager can close it
+- Due 48 hours after the check is created: within 10 minutes of the visit, or at go-live for the 2 days of visits before it. It closes with 5 different brokers, each with the price they quoted. With fewer, a manager can close it
   by giving a reason (kept in activity_logs).
 
 Writes go to the PROPERTIES DB only: supplycrm_price_checks, supplycrm_price_check_listings, and the history in activity_logs
@@ -176,7 +176,7 @@ def checks() -> list[dict]:
     markets = {(bucket(r["city"]), norm(r["society_name"])): r["micro_market"] for r in _query(get_props_conn, MARKETS_SQL)}
     now = datetime.now(timezone.utc)
     for r in rows:
-        r["due_at"] = (r["done_at"] or r["created_at"]) + DUE
+        r["due_at"] = r["created_at"] + DUE
         r.update(listings=found[r["uid"]], brokers=len(found[r["uid"]]), needed=NEEDED, city=bucket(r["city"]), bhk=bhk(r["configuration"]), micro_market=markets.get(place(r)),
                  queue="done" if r["submitted_at"] else "todo" if r["assigned_to"] else "unassigned", late=not r["submitted_at"] and r["due_at"] < now)
     return rows
