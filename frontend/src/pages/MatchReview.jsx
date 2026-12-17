@@ -22,7 +22,7 @@ const FIELDS = [
   ['Tower', (f) => f.tower, same('tower')], ['Unit', (f) => f.unit, same('unit')], ['Floor', (f) => f.floor, same('floor')],
   ['BHK', (f) => f.bhk, same('bhk')], ['Area', (f) => f.area && `${Math.round(f.area).toLocaleString('en-IN')} sqft`, (a, b) => !a.area || !b.area || Math.abs(a.area - b.area) < 1],
   ['Ask', (f) => f.ask && formatPrice(f.ask), same('ask')], ['Seller', (f) => f.seller, same('seller')], ['Phone', (f) => f.phone, same('phone')],
-  ['Stage', (f) => [f.stage, f.detail].filter(Boolean).join(' · ')], ['Owner', (f) => f.owner], ['Source', source], ['First CP', (f) => f.cp_code], ['Added', (f) => formatDateShort(f.opened_at)],
+  ['Stage', (f) => [f.stage, f.detail].filter(Boolean).join(' · ')], ['POC', (f) => f.owner], ['Source', source], ['First CP', (f) => f.cp_code], ['Added', (f) => formatDateShort(f.opened_at)],
 ];
 
 function Compare({ m, canSave, onDone }) {

@@ -79,7 +79,7 @@ function Details({ u }) {
   return (
     <Fields rows={[
       [u.cp_contact ? 'Contact (not the seller)' : 'Seller', u.seller], ['Phone', u.phone], ['Source', u.channels.join(', ') || 'CP'], ['Channel partner', cp && `${cp.cp_name} (${cp.cp_code})`],
-      ['Owner', u.owner], ['Stage', [u.stage, u.detail].filter(Boolean).join(' · ')], ['Society', u.society], ['Tower · unit', flatName(u)],
+      ['POC', u.owner], ['Stage', [u.stage, u.detail].filter(Boolean).join(' · ')], ['Society', u.society], ['Tower · unit', flatName(u)],
       ['Config', [u.bhk && `${u.bhk} BHK`, u.area && sqft(u.area)].filter(Boolean).join(' · ')], ['Floor', u.floor], ['Asking', formatPrice(u.ask)], ['OH price', formatPrice(u.oh_price)],
       ['Ask vs OH', gap(u.ask, u.oh_price)], ['Follow-up', u.follow_up && formatDateShort(u.follow_up)], ['Locality', list(u.society_info.locality, u.city)], ['Created', formatDateShort(u.opened_at)],
     ]} />
@@ -144,7 +144,7 @@ function Visit({ u }) {
           {r.photos.map((p) => <a key={p.label} className="city-chip" href={p.url} target="_blank" rel="noreferrer">{p.label}</a>)}
         </div>
       )}
-      {u.visits.length > 1 && <Grid cols={['Forms ID', 'Visit', 'Field exec', 'Owner', 'Status']} rows={u.visits.map((x) => ({ key: x.ref, on: x.ref === v.ref, cells: [x.ref, formatDateShort(x.visit_date), x.field_exec, x.owner, <Stage key="s" stage={x.stage} />] }))} />}
+      {u.visits.length > 1 && <Grid cols={['Forms ID', 'Visit', 'Field exec', 'POC', 'Status']} rows={u.visits.map((x) => ({ key: x.ref, on: x.ref === v.ref, cells: [x.ref, formatDateShort(x.visit_date), x.field_exec, x.owner, <Stage key="s" stage={x.stage} />] }))} />}
     </>
   );
 }

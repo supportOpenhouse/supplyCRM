@@ -13,12 +13,12 @@ import useGet from '../utils/useGet.js';
 // key → [tab, date column, person column, the full list]
 const QUEUES = {
   visits_today: ['Visits today', 'Visit', 'Field exec', '/visits', { view: 'table', range: 'today' }],
-  follow_ups: ['Follow-ups due', 'Follow-up', 'Owner', '/units', { only: 'due', sort: 'stage:desc' }],
+  follow_ups: ['Follow-ups due', 'Follow-up', 'POC', '/units', { only: 'due', sort: 'stage:desc' }],
   visits_overdue: ['Visits overdue', 'Visit', 'Field exec', '/visits', { view: 'table', range: 'all', status: 'overdue' }],
-  tokens: ['Tokens waiting', 'Requested', 'Owner', '/approvals', {}],
+  tokens: ['Tokens waiting', 'Requested', 'POC', '/approvals', {}],
 };
 const ATTENTION = {
-  follow_ups: 'Follow-ups overdue', negotiation: 'In negotiation 30+ days', unallocated: 'Open flats with no owner',
+  follow_ups: 'Follow-ups overdue', negotiation: 'In negotiation 30+ days', unallocated: 'Open flats with no POC',
   future: 'Future prospects at or below OH price', conflict: 'Asks differ between sources', partial: 'Tower or unit missing',
   sent_back: 'Tokens sent back', matches: 'Possible duplicates to review',
 };

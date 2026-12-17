@@ -21,7 +21,7 @@ const FILTERS = {
     { type: 'pills', key: 'range', label: 'Requested', fallback: 'all', options: [['today', 'Today'], ['week', 'This week'], ['last_week', 'Last week'], ['month', 'This month'], ['all', 'Any date'], ['custom', 'Custom']] },
     { type: 'pills', key: 'source', label: 'Source', options: 'sources', many: true },
     { type: 'range', keys: ['from', 'to'], label: 'Custom dates', input: 'date', when: (f) => f.range === 'custom' },
-    { type: 'pick', key: 'owner', label: 'Deal owner', options: 'owners', placeholder: 'Pick owners…' },
+    { type: 'pick', key: 'owner', label: 'POC', options: 'owners', placeholder: 'Pick POCs…' },
   ],
 };
 // 'rahool@openhouse.in' or 'Saransh Khera' (older rows) → a readable name
@@ -77,7 +77,7 @@ function Request({ r, onClose: rawClose }) {
     </div>, document.body);
 }
 
-const COLS = [['Flat', null], ['Source', 140], ['Seller ask', 98, true], ['OH price', 98, true], ['Sale price', 98, true], ['vs OH', 78, true], ['Deal owner', 126], ['Requested', 122], ['Now at', 136]];
+const COLS = [['Flat', null], ['Source', 140], ['Seller ask', 98, true], ['OH price', 98, true], ['Sale price', 98, true], ['vs OH', 78, true], ['POC', 126], ['Requested', 122], ['Now at', 136]];
 
 export default function Approvals() {
   const [params, set] = useFilters();

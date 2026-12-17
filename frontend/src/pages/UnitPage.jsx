@@ -154,7 +154,7 @@ export default function UnitPage() {
           <div>
             <div className="card-block">
               <h3>People</h3>
-              <Field label="Deal owner">{u.owner}</Field>
+              <Field label="POC">{u.owner}</Field>
               <Field label="Seller">{u.seller || '—'}{u.phone && <> · <a className="inv-link" href={`tel:+91${u.phone}`}>{u.phone}</a></>}</Field>
               {cps[0] && <Field label="First CP">{cps[0].cp_name} ({cps[0].cp_code}){cps[0].cp_phone && <> · <a className="inv-link" href={`tel:+91${cps[0].cp_phone}`}>{cps[0].cp_phone}</a></>}</Field>}
               <Field label="Next follow-up">{formatDateShort(u.follow_up)}</Field>
@@ -174,7 +174,7 @@ export default function UnitPage() {
           {!u.visits.length ? <div className="empty-state">No visit booked yet.</div> : (
             <div className="an-table-wrap">
               <table className="data-table">
-                <thead><tr><th>Forms ID</th><th>Date</th><th>Field exec</th><th>Owner</th><th>Status</th></tr></thead>
+                <thead><tr><th>Forms ID</th><th>Date</th><th>Field exec</th><th>POC</th><th>Status</th></tr></thead>
                 <tbody>
                   {u.visits.map((v) => (
                     <tr key={v.ref}>

@@ -9,7 +9,7 @@ import { Sources, Stage, flatName } from './bits.jsx';
 
 // See SortHead. Widths are strict; Flat takes whatever is left.
 const COLS = [
-  ['flat', 'Flat', null], [null, 'Sources', 152], ['stage', 'Stage', 138], ['stage_at', 'In stage', 98, false, 'desc'], ['owner', 'Owner', 112],
+  ['flat', 'Flat', null], [null, 'Sources', 152], ['stage', 'Stage', 138], ['stage_at', 'In stage', 98, false, 'desc'], ['owner', 'POC', 112],
   ['ask', 'Ask', 94, true, 'desc'], ['oh_price', 'OH price', 108, true, 'desc'], [null, 'First CP', 86], ['follow_up', 'Next date', 146],
 ];
 

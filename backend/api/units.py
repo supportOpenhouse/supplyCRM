@@ -198,7 +198,7 @@ def export():
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["ID", "Society", "Tower", "Unit", "City", "Micro market", "BHK", "Area sqft", "Sources", "CPs", "First CP", "Linked source", "Stage", "Detail",
-                "Days in stage", "Owner", "Ask", "OH price", "Offer", "Follow-up", "Visit date"])
+                "Days in stage", "POC", "Ask", "OH price", "Offer", "Follow-up", "Visit date"])
     now = datetime.now(timezone.utc)
     for u in _sorted(_filter(_data()["units"], request.args)):
         w.writerow([_cell(v) for v in (

@@ -4,7 +4,7 @@ export const UNIT_FILTERS = {
   fields: [
     { type: 'pick', key: 'society', label: 'Society', options: 'societies', placeholder: 'Pick societies…' },
     { type: 'pick', key: 'mm', label: 'Micro market', options: 'micro_markets', placeholder: 'Pick micro markets…' },
-    { type: 'pick', key: 'owner', label: 'Owner', options: 'owners', placeholder: 'Pick owners…' },
+    { type: 'pick', key: 'owner', label: 'POC', options: 'owners', placeholder: 'Pick POCs…' },
     { type: 'pills', key: 'source', label: 'Source', options: 'sources', many: true },
     { type: 'pills', key: 'bhk', label: 'BHK', many: true, options: [...['1', '2', '2.5', '3', '3.5', '4', '5'].map((n) => [n, `${n} BHK`]), ['other', 'Other']] },
     { type: 'pills', key: 'tier', label: 'Society tier', many: true, options: [['1', 'L1'], ['2', 'L2'], ['3', 'L3'], ['none', 'No tier']] },

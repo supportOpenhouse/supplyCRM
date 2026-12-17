@@ -25,7 +25,7 @@ const FILTERS = {
     { type: 'pills', key: 'on', label: 'Date applies to', fallback: 'visit', options: [['visit', 'Visit day'], ['booked', 'Booking day']] },
     { type: 'range', keys: ['from', 'to'], label: 'Custom dates', input: 'date', when: (f) => f.range === 'custom' },
     { type: 'pick', key: 'exec', label: 'Field exec', options: 'execs', placeholder: 'Pick field execs…' },
-    { type: 'pick', key: 'owner', label: 'Deal owner', options: 'owners', placeholder: 'Pick owners…' },
+    { type: 'pick', key: 'owner', label: 'POC', options: 'owners', placeholder: 'Pick POCs…' },
     { type: 'pick', key: 'mm', label: 'Micro market', options: 'micro_markets', placeholder: 'Pick micro markets…' },
     { type: 'pills', key: 'source', label: 'Source', options: 'sources', many: true },
     { type: 'pills', key: 'moved', label: 'Rescheduled', options: [['1', 'Moved at least once']] },
@@ -115,7 +115,7 @@ function Summary({ params, set }) {
   );
 }
 
-const COLS = [['when', 'When', 128], ['flat', 'Flat', null], ['exec', 'Field exec', 130], ['owner', 'Deal owner', 130], [null, 'Source', 84],
+const COLS = [['when', 'When', 128], ['flat', 'Flat', null], ['exec', 'Field exec', 130], ['owner', 'POC', 130], [null, 'Source', 84],
   [null, 'Status', 150], ['booked', 'Booked on', 112, false, 'desc'], ['moved', 'Moved', 84, false, 'desc']];
 
 function VisitTable({ items, sort, onSort }) {
