@@ -165,7 +165,7 @@ input, select, textarea { font-family: inherit; font-size: 14px; }
 .btn-danger { background: var(--red-bg); color: var(--red-fg); border: 1px solid transparent; }
 .btn-danger:hover { background: var(--red); color: #fff; }
 
-input[type=text], input[type=tel], input[type=number], input[type=date],
+input[type=text], input[type=tel], input[type=url], input[type=number], input[type=date],
 input[type=time], input[type=search], input:not([type]), select, textarea, .field {
   width: 100%; background: var(--surface); color: var(--text);
   border: 1px solid var(--border); border-radius: var(--r-input);
@@ -2184,3 +2184,32 @@ button.cpm-item { width: 100%; text-align: left; font: inherit; color: inherit; 
 .main-col:has(.loader) .load-veil { display: none; }
 .main :is(.inv-table-wrap, .card-block, .an-kpis, .count-pill .num) { transition: opacity .15s; }
 .main-col:has(.load-veil) .main :is(.inv-table-wrap, .card-block, .an-kpis, .count-pill .num) { opacity: .35; transition-delay: .12s; }
+
+/* ── Price checks ── */
+.pc-modal { max-width: min(1060px, calc(100vw - 32px)); }
+.pc-id { padding-left: 0; }
+.pc-list { min-width: 820px; }
+.pc-list .inv-row-open td { border-bottom-color: transparent; }
+.pc-open > td { padding: 0 16px 16px; background: var(--surface-2); border-bottom: 1px solid var(--hairline); white-space: normal; }
+.pc-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 14px; padding-top: 12px; }
+.pc-form label, .pc-band label { font-size: 12px; font-weight: 600; color: var(--text-2); }
+.pc-form input, .pc-form textarea { width: 100%; margin-top: 4px; font-weight: 400; }
+.pc-form .pc-wide { grid-column: span 2; }
+.pc-form .pc-full { grid-column: 1 / -1; }
+.pc-form .modal-actions { margin-top: 0; }
+.pc-new { margin-top: 12px; padding: 4px 16px 16px; }
+.pc-add { margin-top: 12px; }
+.pc-band { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; margin-top: 16px; }
+.pc-band input, .pc-band select { height: 38px; }
+.pc-band input { width: 120px; display: block; margin-top: 4px; font-weight: 400; }
+.pc-band select { width: auto; max-width: 280px; display: block; margin-top: 4px; }
+.pc-band .pc-total { padding-bottom: 10px; font-size: 13px; }
+.pc-band .pc-end { margin-left: auto; white-space: nowrap; }
+.pc-band .pc-reason { flex: 1 1 100%; }
+.pc-band .pc-reason input { width: 100%; }
+.pc-prices { grid-template-columns: repeat(4, auto); }
+@media (max-width: 768px) { .pc-form, .pc-prices { grid-template-columns: minmax(0, 1fr); } .pc-form .pc-wide { grid-column: auto; } .pc-open .pc-form { max-width: calc(100vw - 114px); } }
+/* in the Tracker's popup the check fills the frame instead of floating over a page */
+body.embed .modal-backdrop:has(.pc-modal) { padding: 0; background: var(--surface); backdrop-filter: none; }
+body.embed .pc-modal { max-width: 100vw; min-height: 100%; border: 0; border-radius: 0; box-shadow: none; }
+.pc-embed-head { margin-bottom: 16px; }

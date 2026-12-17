@@ -38,6 +38,13 @@ ANALYTICS_TTL_HOURS   = float(os.environ.get("ANALYTICS_TTL_HOURS", "6") or 6)
 # The merged flats list (Pipeline / Units) is rebuilt at most this often.
 UNITS_TTL_MINUTES     = float(os.environ.get("UNITS_TTL_MINUTES", "10") or 10)
 
+# Price checks: visits completed from this moment on get one, e.g. 2026-12-18T09:00+05:30. Empty = the job saves nothing.
+PRICE_CHECKS_FROM     = os.environ.get("PRICE_CHECKS_FROM", "").strip()
+
+# Shared with the Supply Closure Tracker, same name and value there: it reads price check statuses with it and signs the
+# tickets that open the popup (docs/supply-tracker-price-check.md). Empty = both are off.
+SUPPLY_CRM_KEY        = os.environ.get("SUPPLY_CRM_KEY", "").strip()
+
 # CORS
 FRONTEND_ORIGIN       = os.environ.get("FRONTEND_ORIGIN", "http://localhost:5174")
 

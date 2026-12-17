@@ -5,10 +5,10 @@ import { useTheme } from '../contexts/ThemeContext.jsx';
 import BusyOverlay from './BusyOverlay.jsx';
 import LoadingVeil from './LoadingVeil.jsx';
 import { isFestive } from '../utils/festive.js';
-import { IconHome, IconPipeline, IconVisit, IconQualified, IconToken, IconUsers, IconTicketTag, IconTasks, IconMoney, IconReport, IconSun, IconMoon, IconMenu, IconLogout, IconChevron } from './icons.jsx';
+import { IconHome, IconPipeline, IconVisit, IconQualified, IconToken, IconUsers, IconTicketTag, IconTasks, IconMoney, IconReport, IconSun, IconMoon, IconMenu, IconLogout, IconChevron, IconPhone } from './icons.jsx';
 
 // Modules ported from Direct / CP portals get a nav entry + TITLES key here.
-const TITLES = { home: 'Home', pipeline: 'Pipeline', units: 'Units', visits: 'Visits', 'match-review': 'Match review', approvals: 'Approvals', payouts: 'CP payouts', partners: 'Channel partners', performance: 'Performance', analytics: 'Analytics', profile: 'My Profile' };
+const TITLES = { home: 'Home', pipeline: 'Pipeline', units: 'Units', visits: 'Visits', 'price-checks': 'Price checks', 'match-review': 'Match review', approvals: 'Approvals', payouts: 'CP payouts', partners: 'Channel partners', performance: 'Performance', analytics: 'Analytics', profile: 'My Profile' };
 
 function initials(name, email) {
   const s = (name || (email || '').split('@')[0] || '').trim();
@@ -72,6 +72,7 @@ export default function Layout() {
           {navItem({ to: '/pipeline', label: 'Pipeline', Icon: IconPipeline })}
           {navItem({ to: '/units', label: 'Units', Icon: IconTicketTag })}
           {navItem({ to: '/visits', label: 'Visits', Icon: IconVisit })}
+          {navItem({ to: '/price-checks', label: 'Price checks', Icon: IconPhone })}
           {navItem({ to: '/match-review', label: 'Match review', Icon: IconQualified })}
           <div className="sidebar-section-label">Close</div>
           {navItem({ to: '/approvals', label: 'Approvals', Icon: IconToken })}

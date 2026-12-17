@@ -126,6 +126,7 @@ def require_auth(*allowed_roles: str):
                 "cities": payload.get("cities", []),
                 "society": payload.get("society", []),
                 "micro_market": payload.get("micro_market", []),
+                "opened": payload.get("opened"),          # price check popup only
             }
             if allowed_roles and g.user["role"] not in allowed_roles:
                 return jsonify({"error": "forbidden"}), 403

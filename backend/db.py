@@ -27,17 +27,19 @@ _pools_lock = threading.Lock()
 _KEEPALIVE_KW = dict(keepalives=1, keepalives_idle=30, keepalives_interval=10, keepalives_count=3)
 
 
-def _get_pool(dsn: str, maxconn: int) -> psycopg2.pool.ThreadedConnectionPool:
-    """Lazily create (once, thread-safely) and return the pool for ``dsn``."""
-    pool = _pools.get(dsn)
+def _get_pool(dsn: str, maxconn: int, name: str = "") -> psycopg2.pool.ThreadedConnectionPool:
+    """Lazily create (once, thread-safely) and return the pool for ``dsn`` (and ``name``: read-only
+    connections stay read-only for good, so a writer needs a pool of its own)."""
+    key = dsn + name
+    pool = _pools.get(key)
     if pool is None:
         with _pools_lock:
-            pool = _pools.get(dsn)
+            pool = _pools.get(key)
             if pool is None:
                 pool = psycopg2.pool.ThreadedConnectionPool(
                     1, maxconn, dsn, cursor_factory=RealDictCursor, **_KEEPALIVE_KW
                 )
-                _pools[dsn] = pool
+                _pools[key] = pool
     return pool
 
 
@@ -114,12 +116,12 @@ class _PooledConnection:
         setattr(self._conn, name, value)
 
 
-def _checkout(dsn: str, maxconn: int, readonly: bool = False) -> _PooledConnection:
+def _checkout(dsn: str, maxconn: int, readonly: bool = False, name: str = "") -> _PooledConnection:
     """Get a connection from the pool for ``dsn``, skipping any that the
     server dropped while idle. On pool exhaustion (PoolError) fall back to a
     one-off direct connection so requests never 500 on pool limits."""
     try:
-        pool = _get_pool(dsn, maxconn)
+        pool = _get_pool(dsn, maxconn, name)
         conn = pool.getconn()
         # Each failed ping discards that conn (freeing its slot), so after
         # maxconn+1 attempts the database itself is unreachable — raise
@@ -153,6 +155,14 @@ def get_props_conn():
     if not config.PROPERTIES_DB_URL:
         raise RuntimeError("PROPERTIES_DB_URL is not set")
     return _checkout(config.PROPERTIES_DB_URL, maxconn=5, readonly=True)
+
+
+def get_props_write_conn():
+    """READ/WRITE properties DB (its own small pool). ONLY for price checks: the supplycrm_price_* tables
+    and their entries in activity_logs (services/price_checks.py)."""
+    if not config.PROPERTIES_DB_URL:
+        raise RuntimeError("PROPERTIES_DB_URL is not set")
+    return _checkout(config.PROPERTIES_DB_URL, maxconn=3, name="write")
 
 
 def get_cp_conn():

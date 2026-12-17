@@ -33,3 +33,23 @@ services:
         value: "6"
       - key: LOG_LEVEL
         value: INFO
+      # Price check popup in the Supply Closure Tracker: same value as the Tracker's SUPPLY_CRM_KEY.
+      - key: SUPPLY_CRM_KEY
+        sync: false
+  - type: cron
+    name: supply-crm-price-checks
+    env: python
+    region: singapore
+    plan: starter
+    rootDir: backend
+    schedule: "*/10 * * * *"
+    buildCommand: pip install -r requirements.txt
+    startCommand: cd .. && python -m backend.services.price_checks --save
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: PROPERTIES_DB_URL
+        sync: false
+      # Visits completed from this moment on get a check, e.g. 2026-12-18T09:00+05:30. Unset = the job fails and saves nothing.
+      - key: PRICE_CHECKS_FROM
+        sync: false

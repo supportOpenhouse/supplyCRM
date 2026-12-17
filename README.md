@@ -14,6 +14,9 @@ The matching and stage rules are at the top of `backend/services/units.py`. The 
 
 **Visits** (admins, read-only): week by field exec, today, overdue and completion, derived from the same merged flats (`backend/services/visits.py`).
 
+**Price checks** (admins): after a visit, a POC from another micro market finds 5 brokers' listings for that society on the online portals, calls them on their own phone, writes down the answers and settles a price band (`backend/services/price_checks.py`).
+A job hands out the checks every 10 minutes. The Supply Closure Tracker opens the same screen in a popup (`docs/supply-tracker-price-check.md`); both sides need the same `SUPPLY_CRM_KEY`. Going live: deploy, and create the `supply-crm-price-checks` cron from `backend/render.yaml` with `PROPERTIES_DB_URL` and `PRICE_CHECKS_FROM` (visits completed from that moment on get a check).
+
 **Match review** (admins): pairs that are probably one flat (`backend/services/matches.py`). Answers are saved in `supplycrm_match_decisions` and change how the CRM merges flats; the portals' own tables are not touched.
 
 **Approvals** (admins, read-only): token requests and what was decided on them. Tokens are approved in the Supply Closure Tracker, not here.
@@ -27,11 +30,11 @@ The matching and stage rules are at the top of `backend/services/units.py`. The 
 ## Data
 | Env | DB | Access |
 |---|---|---|
-| `DATABASE_URL` | Direct Inventory app DB: `users` (login), `inventory`, `activity_log` | read; login writes one `activity_log` row (`metadata.app = 'supplycrm'`). This app's own tables live here too, all named `supplycrm_*`: run `backend/migrations/*.sql` |
+| `DATABASE_URL` | Direct Inventory app DB: `users` (login), `inventory`, `activity_log` | read; login writes one `activity_log` row (`metadata.app = 'supplycrm'`). This app's own tables live here too, all named `supplycrm_*`: run `backend/migrations/001*.sql` |
 | `CP_DB_URL` | CP Inventory Portal app DB: `submissions`, `submission_events`, `channel_partners` | read-only |
 | `MEETINGS_DATABASE_URL` | Openhouse Meetings app DB: `call_history`, `users` | read-only. **Required** for Channel partners |
 | `TMD_DATABASE_URL` | Transaction Management app DB: `deals`, `finance_entries`, `cp_bill_submissions` | read-only. **Required** for CP payouts |
-| `PROPERTIES_DB_URL` | Forms / properties DB: `properties`, `cp_inventory_status`, `master_societies`, `property_notes`, `activity_logs` | read-only. **Required** |
+| `PROPERTIES_DB_URL` | Forms / properties DB: `properties`, `cp_inventory_status`, `master_societies`, `property_notes`, `activity_logs` | read, plus price checks: `supplycrm_price_checks`, `supplycrm_price_check_listings` (`backend/migrations/002` and `003`, run on THIS DB) and their history in `activity_logs`. **Required** |
 
 Results are cached in-process for `ANALYTICS_TTL_HOURS` (default 6). Admins can recompute with **Refresh now**.
 Counting rules are documented at the top of `backend/services/cp_behaviour.py` and `backend/services/direct_funnel.py`.
@@ -52,6 +55,7 @@ cd frontend && npm install && npm run dev  # http://localhost:5174, proxies /api
 .venv/bin/python -m backend.tests.test_performance    # months, people and places
 .venv/bin/python -m backend.tests.test_payouts        # ledger lines, boxes and partners
 .venv/bin/python -m backend.tests.test_matches         # match finder
+.venv/bin/python -m backend.tests.test_price_checks    # who gets a price check
 .venv/bin/python -m backend.tests.test_visits          # visit status, week grid, completion
 .venv/bin/python -m backend.tests.test_cp_behaviour   # CP counting rules
 node frontend/scripts/parity-direct.mjs               # Direct maths == original report's maths
