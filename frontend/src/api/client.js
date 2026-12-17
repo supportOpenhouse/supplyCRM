@@ -4,9 +4,6 @@ import { toast } from '../utils/toast.js';
 
 const BASE = import.meta.env.VITE_API_BASE || '';
 
-// Inside another app's popup (pages/PriceCheckEmbed.jsx): its session is its own and never touches Supply CRM's stored login.
-export const EMBEDDED = window.location.pathname.startsWith('/embed/');
-
 let token = null;
 let expiresAt = Infinity;   // ms, from the token itself
 // Guards the expiry notice: parallel 401s must not stack toasts/redirects.
@@ -34,7 +31,7 @@ document.addEventListener('visibilitychange', checkExpiry);
 function sessionExpired() {
   if (expiredFired) return;
   // Already logged in again in another tab: carry on with that session.
-  const stored = !EMBEDDED && localStorage.getItem('scrm_token');
+  const stored = localStorage.getItem('scrm_token');
   if (stored && stored !== token) { setAuthToken(stored); return; }
   expiredFired = true;
   toast('Session expired. Please login again.', 'error');

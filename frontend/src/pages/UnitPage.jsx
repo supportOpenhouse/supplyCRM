@@ -101,7 +101,7 @@ export default function UnitPage() {
   if (!u) return <div className="loader-block"><TruckLoader label="Loading the flat" /></div>;
 
   const at = u.stages.indexOf(u.stage);
-  const gap = variation(u.ask, u.oh_price);
+  const gap = u.ask ? variation(u.ask, u.oh_price) : null;
   const cps = u.sources.filter((s) => s.cp_code);
   const TABS = [['overview', 'Overview'], ['visits', `Visits · ${u.visits.length}`], ['closure', 'Closure'], ['activity', `Activity · ${u.activity.length}`]];
   const t = u.closure?.terms;

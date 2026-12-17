@@ -92,17 +92,23 @@ def compare(a: dict, b: dict, owner_phone) -> tuple[str, str] | None:
     return None
 
 
-def find(units: list[dict], decided_different: set[frozenset]) -> list[dict]:
-    """Every pair waiting for a decision, strongest first, then most recent."""
-    by_society, flats_by_phone, cp_phones = defaultdict(list), defaultdict(set), set()
+def seller_phones(units: list[dict]):
+    """A test for a number: is it a real seller's? Not any CP's (Forms often holds the CP's as the contact), nor one on many flats."""
+    flats, cps = defaultdict(set), set()
     for u in units:
-        by_society[(u["city"], norm(u["society"]))].append(u)
         for r in u["records"]:
             if r["phone"]:
-                flats_by_phone[r["phone"]].add(u["id"])
+                flats[r["phone"]].add(u["id"])
             if r.get("cp_phone"):
-                cp_phones.add(r["cp_phone"])
-    owner_phone = lambda p: p not in cp_phones and len(flats_by_phone[p]) <= MAX_FLATS_PER_PHONE
+                cps.add(r["cp_phone"])
+    return lambda p: p not in cps and len(flats[p]) <= MAX_FLATS_PER_PHONE
+
+
+def find(units: list[dict], decided_different: set[frozenset]) -> list[dict]:
+    """Every pair waiting for a decision, strongest first, then most recent."""
+    by_society, owner_phone = defaultdict(list), seller_phones(units)
+    for u in units:
+        by_society[(u["city"], norm(u["society"]))].append(u)
     owner = {r["ref"]: u["id"] for u in units for r in u["records"]}
     blocked = {frozenset(owner.get(ref) for ref in pair) for pair in decided_different}
 

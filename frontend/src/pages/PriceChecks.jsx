@@ -1,7 +1,7 @@
 import { Fragment, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
-import { api, EMBEDDED } from '../api/client.js';
+import { api } from '../api/client.js';
 import { IconClose } from '../components/icons.jsx';
 import PageState from '../components/PageState.jsx';
 import SlideText, { slideOnHover } from '../components/SlideText.jsx';
@@ -70,10 +70,10 @@ const LISTING_COLS = [['Broker', null], ['Listing', 170], ['Size', 110], ['Askin
 function Listings({ c, reload }) {
   const [open, setOpen] = useState(null);     // a listing's id, or 'new'
   const saved = () => { setOpen(null); reload(); };
-  const locked = !!c.submitted_at || !c.can.work;
+  const locked = !!c.submitted_at;
   return (
     <>
-      {!c.listings.length ? open !== 'new' && <div className="card-block"><div className="empty-state">{c.submitted_at || c.assigned_to ? 'No listings yet.' : c.can.manage ? 'Pick a POC first.' : 'Nobody is on this check yet.'}</div></div> : (
+      {!c.listings.length ? open !== 'new' && <div className="card-block"><div className="empty-state">{locked || c.assigned_to ? 'No listings yet.' : 'Pick a POC first.'}</div></div> : (
         <div className="inv-table-wrap">
           <table className="inv-table un-table pc-list">
             <colgroup>{LISTING_COLS.map(([l, w]) => <col key={l} style={w ? { width: w } : undefined} />)}</colgroup>
@@ -115,24 +115,24 @@ function Band({ c, done, assign }) {
   const send = (e) => { e.preventDefault(); api.post(`/api/price-checks/${c.uid}/submit`, { psf_low: low, psf_high: high, confidence: f.confidence, reason: f.reason }, { toast: 'Price check submitted' }).then(done, failed); };
   return (
     <form className="pc-band" onSubmit={send}>
-      {c.can.manage && <label>POC<select value={c.assigned_to || ''} onChange={assign}>
+      <label>POC<select value={c.assigned_to || ''} onChange={assign}>
         {!c.pocs.some((p) => p.id === c.assigned_to) && <option value={c.assigned_to || ''} disabled>{c.poc || 'Pick a POC'}</option>}
         {c.pocs.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.city} · {p.open} open</option>)}
-      </select></label>}
+      </select></label>
       <label>From (₹ / sq ft)<input type="number" min="1" max="200000" step="1" required {...on('psf_low')} /></label>
       <label>To (₹ / sq ft)<input type="number" min={f.psf_low || 1} max="200000" step="1" required {...on('psf_high')} /></label>
       <label>Confidence<select required {...on('confidence')}><option value="">Pick one</option>{Object.entries(CONFIDENCE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
       {low > 0 && high >= low && c.area && <span className="pc-total">Total <strong>{formatPrice(low * c.area)} – {formatPrice(high * c.area)}</strong></span>}
       {short > 0 && early && <label className="pc-reason">Why with fewer than {c.needed}<input type="text" maxLength={500} required {...on('reason')} /></label>}
       <span className="pc-end">
-        {short > 0 && c.can.manage && <button type="button" className="btn-link" onClick={() => setEarly(!early)}>{early ? 'Cancel' : 'Close with fewer'}</button>}
+        {short > 0 && <button type="button" className="btn-link" onClick={() => setEarly(!early)}>{early ? 'Cancel' : 'Close with fewer'}</button>}
         <button type="submit" className="btn-primary" disabled={short > 0 && !early}>{short <= 0 ? 'Submit price band' : early ? 'Close check' : `${short} more to go`}</button>
       </span>
     </form>
   );
 }
 
-export function Check({ uid, onClose: rawClose, onChange }) {
+function Check({ uid, onClose: rawClose, onChange }) {
   const { onClose, backdropClass } = useModalExit(rawClose);
   const { data: c, error, reload } = useGet(`/api/price-checks/${uid}`, true);
   const refresh = () => { reload(); onChange(); };
@@ -146,7 +146,7 @@ export function Check({ uid, onClose: rawClose, onChange }) {
         </div>
         {!c ? <PageState error={error} label="Loading the price check" /> : (
           <>
-            <div className="ap-sub muted">{EMBEDDED ? <strong className="pc-id">{c.uid} </strong> : <Link className="btn-link pc-id" to={`/units/${c.uid}`}>{c.uid}</Link>}{[c.micro_market || c.city, size(c), c.covers.length && `also covers ${c.covers.join(', ')}`].filter(Boolean).join(' · ')}</div>
+            <div className="ap-sub muted"><Link className="btn-link pc-id" to={`/units/${c.uid}`}>{c.uid}</Link>{[c.micro_market || c.city, size(c), c.covers.length && `also covers ${c.covers.join(', ')}`].filter(Boolean).join(' · ')}</div>
             <div className="ap-prices pc-prices">
               <div><span className="field-lbl">Seller ask</span><strong>{formatPrice(c.ask)}</strong></div>
               <div><span className="field-lbl">OH price</span><strong>{formatPrice(c.oh_price)}</strong></div>
@@ -156,7 +156,7 @@ export function Check({ uid, onClose: rawClose, onChange }) {
             <Listings c={c} reload={refresh} />
             {c.submitted_at
               ? <div className="pc-band"><span className="pc-total">Submitted {formatDateShort(c.submitted_at)}, checked by {c.poc || '—'}{c.area ? <> · total <strong>{formatPrice(c.psf_low * c.area)} – {formatPrice(c.psf_high * c.area)}</strong></> : null}{c.reason && <><br />Closed with {c.brokers} of {c.needed}: {c.reason}</>}</span></div>
-              : c.can.work ? <Band c={c} done={refresh} assign={assign} /> : c.poc && <div className="pc-band"><span className="pc-total">With {c.poc}, due {formatCallTime(c.due_at)}</span></div>}
+              : <Band c={c} done={refresh} assign={assign} />}
           </>
         )}
       </div>
@@ -165,7 +165,7 @@ export function Check({ uid, onClose: rawClose, onChange }) {
 
 const COLS = [['Flat', null], ['Micro market', 190], ['POC', 150], ['Brokers done', 120], ['Visit done', 120], ['Due', 130], ['Price band / sq ft', 180]];
 
-export default function PriceChecks({ onChange }) {
+export default function PriceChecks() {
   const [params, set] = useFilters();
   const query = new URLSearchParams(params);
   query.delete('open');
@@ -208,7 +208,7 @@ export default function PriceChecks({ onChange }) {
           </table>
         </div>
       )}
-      {open && <Check key={open} uid={open} onClose={() => set({ open: '', ...keep })} onChange={() => { reload(); onChange?.(); }} />}
+      {open && <Check key={open} uid={open} onClose={() => set({ open: '', ...keep })} onChange={reload} />}
     </>
   );
 }

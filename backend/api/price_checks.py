@@ -1,17 +1,17 @@
 """Price checks: the list, one check with its portal listings, and the actions on it. Rules: services/price_checks.py.
 
-Used by Supply CRM admins, who may do everything, and from the popup in the Supply Closure Tracker, where a ticket gives a
-session that opens nothing but this file (role "price_check") and services/price_checks.access says what each person may do.
+Used by Supply CRM admins, who may do everything, and by the Supply Closure Tracker, which draws its own screens: its server
+signs a ticket for the person on every request (X-Supply-Ticket), and services/price_checks.access says what they may do.
 """
 from __future__ import annotations
 
 import hmac
 from collections import Counter
 from datetime import datetime, timedelta, timezone
+from functools import wraps
 from statistics import median
 from urllib.parse import urlsplit
 
-import jwt
 from flask import Blueprint, g, jsonify, request
 
 from .. import config
@@ -24,8 +24,7 @@ bp = Blueprint("price_checks", __name__, url_prefix="/api/price-checks")
 
 QUEUES = ("todo", "unassigned", "done")
 ASKS_SINCE = timedelta(days=90)
-POPUP = "price_check"
-SESSION = timedelta(hours=12)          # a working day: a popup left open must not lose a half-filled form
+TRACKER = "tracker"
 
 
 @bp.errorhandler(svc.Refused)
@@ -41,6 +40,25 @@ def _missing(e):
 @bp.errorhandler(PermissionError)
 def _forbidden(e):
     return jsonify({"error": str(e)}), 403
+
+
+def person(fn):
+    """A Supply CRM admin, or someone the Tracker's server vouches for with a signed ticket."""
+    admin = require_auth("admin")(fn)
+
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        signed = request.headers.get("X-Supply-Ticket")
+        if not signed:
+            return admin(*args, **kwargs)
+        ticket = config.SUPPLY_CRM_KEY and svc.read_ticket(config.SUPPLY_CRM_KEY, signed, datetime.now(timezone.utc).timestamp())
+        if not ticket:
+            return jsonify({"error": "wrong key or expired ticket"}), 401
+        # The flat the Tracker has checked they may see. Its check can belong to another flat of that society and BHK.
+        flat = ticket["uid"] and svc.statuses().get(ticket["uid"])
+        g.user = {"email": ticket["email"], "name": ticket["name"], "role": TRACKER, "opened": flat and (flat["shared_from"] or ticket["uid"])}
+        return fn(*args, **kwargs)
+    return wrapper
 
 
 def _access():
@@ -59,25 +77,8 @@ def status():
     return jsonify(svc.statuses())
 
 
-@bp.post("/session")
-def session():
-    """Swap the Tracker's ticket for a session. `open` = the check to show, which may belong to another flat of that society and BHK."""
-    now = datetime.now(timezone.utc)
-    ticket = config.SUPPLY_CRM_KEY and svc.read_ticket(config.SUPPLY_CRM_KEY, str((request.get_json(silent=True) or {}).get("ticket") or ""), now.timestamp())
-    if not ticket:
-        return jsonify({"error": "This link has run out. Close it and open the price check again"}), 401
-    opened = None
-    if ticket["uid"]:
-        s = svc.statuses().get(ticket["uid"])
-        if not s:
-            raise LookupError(f"No price check for {ticket['uid']}")
-        opened = s["shared_from"] or ticket["uid"]
-    token = jwt.encode({"sub": ticket["email"], "email": ticket["email"], "name": ticket["name"], "role": POPUP, "opened": opened, "exp": now + SESSION}, config.JWT_SECRET, algorithm=config.JWT_ALGORITHM)
-    return jsonify({"token": token, "open": opened})
-
-
 @bp.get("")
-@require_auth("admin", POPUP)
+@person
 def list_checks():
     """queue = todo (default, soonest due first), unassigned or done."""
     get = lambda k: (request.args.get(k) or "").strip()
@@ -97,7 +98,7 @@ def list_checks():
 
 
 @bp.get("/options")
-@require_auth("admin", POPUP)
+@person
 def options():
     may = _access()
     rows = [r for r in svc.checks() if may(r)["view"]]
@@ -117,7 +118,7 @@ def _check(uid: str, need: str = "view") -> dict:
 
 
 @bp.get("/<uid>")
-@require_auth("admin", POPUP)
+@person
 def one(uid: str):
     """The check, its listings, and what else we know about prices there."""
     c, since = _check(uid), datetime.now(timezone.utc) - ASKS_SINCE
@@ -130,7 +131,7 @@ def one(uid: str):
 
 
 @bp.get("/<uid>/seen")
-@require_auth("admin", POPUP)
+@person
 def seen(uid: str):
     """Asked while the listing is typed in, before the call: has another check used this broker or link lately?"""
     return jsonify({"seen": svc.seen(_check(uid)["uid"], phone10(request.args.get("phone")), (request.args.get("url") or "").strip())})
@@ -143,7 +144,7 @@ def _whole(v, most: int) -> int | None:
 
 @bp.post("/<uid>/listings")
 @bp.put("/<uid>/listings/<int:listing_id>")
-@require_auth("admin", POPUP)
+@person
 def save_listing(uid: str, listing_id: int | None = None):
     body = request.get_json(silent=True) or {}
     text = lambda k, most: str(body.get(k) or "").strip()[:most] or None
@@ -165,7 +166,7 @@ def save_listing(uid: str, listing_id: int | None = None):
 
 
 @bp.post("/<uid>/assign")
-@require_auth("admin", POPUP)
+@person
 def assign(uid: str):
     c = _check(uid, "manage")
     wanted = (request.get_json(silent=True) or {}).get("user_id")
@@ -177,7 +178,7 @@ def assign(uid: str):
 
 
 @bp.post("/<uid>/submit")
-@require_auth("admin", POPUP)
+@person
 def submit(uid: str):
     c = _check(uid, "work")
     body = request.get_json(silent=True) or {}

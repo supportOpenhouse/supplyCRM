@@ -1,0 +1,177 @@
+import { Fragment, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { formatDateShort, formatPrice, variation } from '../../utils/format.js';
+import useGet from '../../utils/useGet.js';
+import PageState from '../PageState.jsx';
+import SlideTabs from '../SlideTabs.jsx';
+import SlideText from '../SlideText.jsx';
+import { Stage, flatName } from './bits.jsx';
+
+const IST = { timeZone: 'Asia/Kolkata' };
+const dayOf = (iso) => new Date(iso).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', ...IST });
+const timeOf = (iso) => new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', ...IST });
+const sqft = (v) => (v ? `${Math.round(v).toLocaleString('en-IN')} sqft` : '—');
+const perSqft = (price, area) => (price && area ? `₹${Math.round(price / area).toLocaleString('en-IN')}` : '—');
+const list = (...xs) => xs.flat().filter(Boolean).join(', ');
+const KIND = { call: 'Call', note: 'Comment', stage: 'Update' };
+const gap = (ask, price) => (ask ? variation(ask, price)?.label : null);
+const near = (area, own) => !!(area && own) && Math.abs(area - own) <= own * 0.1;      // the flat's own size band
+
+const Fields = ({ rows }) => (
+  <div className="ud-fields">{rows.map(([label, value]) => <div key={label}><span className="field-lbl">{label}</span><SlideText className="ud-val">{value || '—'}</SlideText></div>)}</div>
+);
+
+function Pills({ items, value, onPick, label }) {
+  return (
+    <SlideTabs className="city-tabs ud-pills" role="group" aria-label={label}>
+      {items.map(([k, l, n]) => <button key={k} type="button" aria-pressed={value === k} className={value === k ? 'tab tab-active' : 'tab'} onClick={() => onPick(k)}>{l}{n != null && ` · ${n}`}</button>)}
+    </SlideTabs>
+  );
+}
+
+function Events({ items, empty }) {
+  if (!items.length) return <div className="empty-state">{empty}</div>;
+  return (
+    <ol className="ud-events">
+      {items.map((e, i) => {
+        const day = dayOf(e.at);
+        return (
+          <Fragment key={`${e.at}-${i}`}>
+            {(i === 0 || dayOf(items[i - 1].at) !== day) && <li className="ud-day">{day}</li>}
+            <li className="ud-event">
+              <span className="muted">{timeOf(e.at)}</span>
+              <strong>{KIND[e.kind]}</strong>
+              <span className={e.kind === 'call' ? (e.ok ? 'an-good' : 'an-bad') : ''}>{e.kind === 'note' ? e.text : [e.kind === 'call' && e.title === 'Call' ? null : e.title, e.text].filter(Boolean).join(': ')}</span>
+              <span className="muted">{[e.who, e.source].filter(Boolean).join(' · ')}</span>
+            </li>
+          </Fragment>
+        );
+      })}
+    </ol>
+  );
+}
+
+function Timeline({ u, only }) {
+  const [kind, setKind] = useState('all');
+  const of = (k) => u.activity.filter((e) => e.kind === k);
+  if (only) return <Events items={of(only)} empty={only === 'call' ? 'No calls with the seller.' : 'No notes yet.'} />;
+  return (
+    <>
+      <Pills label="Filter timeline" value={kind} onPick={setKind} items={[['all', 'Everything', u.activity.length], ['call', 'Calls', of('call').length], ['note', 'Comments', of('note').length], ['stage', 'Stages & updates', of('stage').length]]} />
+      <Events items={kind === 'all' ? u.activity : of(kind)} empty="Nothing here yet." />
+    </>
+  );
+}
+
+function Calls({ u }) {
+  const calls = u.activity.filter((e) => e.kind === 'call');
+  const ok = calls.filter((e) => e.ok).length;
+  return (
+    <>
+      {calls.length > 0 && <Fields rows={[['Calls', String(calls.length)], ['Connected', String(ok)], ['Not connected', String(calls.length - ok)], ['Last call', formatDateShort(calls[0].at)]]} />}
+      <Timeline u={u} only="call" />
+    </>
+  );
+}
+
+function Details({ u }) {
+  const cp = u.sources.find((s) => s.cp_code);
+  return (
+    <Fields rows={[
+      [u.cp_contact ? 'Contact (not the seller)' : 'Seller', u.seller], ['Phone', u.phone], ['Source', u.channels.join(', ') || 'CP'], ['Channel partner', cp && `${cp.cp_name} (${cp.cp_code})`],
+      ['Owner', u.owner], ['Stage', [u.stage, u.detail].filter(Boolean).join(' · ')], ['Society', u.society], ['Tower · unit', flatName(u)],
+      ['Config', [u.bhk && `${u.bhk} BHK`, u.area && sqft(u.area)].filter(Boolean).join(' · ')], ['Floor', u.floor], ['Asking', formatPrice(u.ask)], ['OH price', formatPrice(u.oh_price)],
+      ['Ask vs OH', gap(u.ask, u.oh_price)], ['Follow-up', u.follow_up && formatDateShort(u.follow_up)], ['Locality', list(u.society_info.locality, u.city)], ['Created', formatDateShort(u.opened_at)],
+    ]} />
+  );
+}
+
+const Qualification = ({ u }) => (
+  <Fields rows={[['Asking price', formatPrice(u.ask)], ['Where the seller lives', u.seller_lives], ['Occupancy', u.occupancy], ['Registry', u.registry]]} />
+);
+
+function Grid({ cols, rows, empty }) {
+  if (!rows.length) return <div className="empty-state">{empty}</div>;
+  return (
+    <div className="an-table-wrap">
+      <table className="data-table un-strict">
+        <thead><tr>{cols.map((c) => <th key={c}>{c}</th>)}</tr></thead>
+        <tbody>{rows.map((r) => <tr key={r.key} className={r.on ? 'src-on' : ''}>{r.cells.map((c, i) => <td key={cols[i]}><SlideText>{c ?? '—'}</SlideText></td>)}</tr>)}</tbody>
+      </table>
+    </div>
+  );
+}
+
+function Society({ u }) {
+  const [tab, setTab] = useState('price');
+  const { sizes, homes, locality, possession_year: year } = u.society_info;
+  // The price row behind the OH price: same size of home, nearest area. Without a match there is nothing to compare with.
+  const row = u.oh_price ? sizes.filter((s) => s.bhk === u.bhk).reduce((a, b) => (!a || Math.abs(b.area - u.area) < Math.abs(a.area - u.area) ? b : a), null) : null;
+  return (
+    <>
+      <Pills label="Society and pricing" value={tab} onPick={setTab} items={[['price', 'Pricing'], ['sizes', 'Sizes in society', sizes.length], ['homes', 'Our inventory', homes.length]]} />
+      {tab === 'price' && <Fields rows={[
+        ['Selling price', row && formatPrice(row.price)], ['Selling rate / sq ft', row && perSqft(row.price, row.area)], ['Acquisition price', formatPrice(u.oh_price)], ['Priced size', row && sqft(row.area)],
+        ['Seller asking', formatPrice(u.ask)], ['Asking vs acquisition', gap(u.ask, u.oh_price)], ['Asking vs selling', row && gap(u.ask, row.price)], ['Tier', u.tier && `L${u.tier}`],
+        ['Locality', locality], ['Micro market', u.micro_market], ['Possession year', year && String(year)],
+      ]} />}
+      {tab === 'sizes' && <Grid empty="This society is not on the price list." cols={['Config', 'Size', 'Selling', 'Selling / sq ft', 'Acquisition', 'Our homes']}
+        rows={sizes.map((s) => ({ key: `${s.bhk}-${s.area}-${s.price}`, on: near(s.area, u.area), cells: [`${s.bhk} BHK`, sqft(s.area), formatPrice(s.price), perSqft(s.price, s.area), formatPrice(s.acq_price), String(homes.filter((h) => near(h.area, s.area)).length)] }))} />}
+      {tab === 'homes' && <Grid empty="We have no homes in this society." cols={['Home', 'Config', 'Size', 'Floor', 'Exit facing', 'Price', 'Price / sq ft', 'Status', 'Listed']}
+        rows={homes.map((h) => ({ key: h.uid, on: near(h.area, u.area), cells: [[h.tower, h.unit].filter(Boolean).join('-') || h.uid, h.bhk && `${h.bhk} BHK`, sqft(h.area), h.floor || '—', h.facing, formatPrice(h.price), perSqft(h.price, h.area), h.status, h.listed_at ? formatDateShort(h.listed_at) : '—'] }))} />}
+    </>
+  );
+}
+
+function Visit({ u }) {
+  const r = u.report;
+  const v = u.visits.find((x) => x.ref === r?.uid) || u.visits[0];
+  const n = (x) => (x == null ? null : String(x));
+  return (
+    <>
+      <Fields rows={[
+        ['Visit', [formatDateShort(v.visit_date), v.visit_time].filter(Boolean).join(', ')], ['Field exec', v.field_exec], ['Forms ID', v.ref], ['Report', r ? `Submitted ${formatDateShort(r.at)}` : 'Not submitted yet'],
+        ...(r ? [
+          ['Bathrooms', n(r.bathrooms)], ['Balconies', n(r.balconies)], ['Extra rooms', list(r.extra_area || [])], ['Gas pipeline', r.gas_pipeline], ['Parking', r.parking], ['Furnishing', r.furnishing],
+          ['Furnishing details', list(r.furnishing_details || [])], ['Exit facing', r.exit_facing], ['Lifts', n(r.total_lifts)], ['Floors in tower', n(r.total_floors_tower)], ['Flats per floor', n(r.total_flats_floor)], ['Carpet area', r.carpet_area ? sqft(r.carpet_area) : null],
+          ...r.balcony_details.map((b, i) => [`Balcony ${i + 1}`, list(b.attached_to, b.facing, b.view)]),
+        ] : []),
+      ]} />
+      {r?.visit_remarks && <p className="ud-remarks">{r.visit_remarks}</p>}
+      {r && (r.video_link || r.photos.length > 0) && (
+        <div className="ud-links">
+          {r.video_link && <a className="city-chip" href={r.video_link} target="_blank" rel="noreferrer">Walkthrough video</a>}
+          {r.photos.map((p) => <a key={p.label} className="city-chip" href={p.url} target="_blank" rel="noreferrer">{p.label}</a>)}
+        </div>
+      )}
+      {u.visits.length > 1 && <Grid cols={['Forms ID', 'Visit', 'Field exec', 'Owner', 'Status']} rows={u.visits.map((x) => ({ key: x.ref, on: x.ref === v.ref, cells: [x.ref, formatDateShort(x.visit_date), x.field_exec, x.owner, <Stage key="s" stage={x.stage} />] }))} />}
+    </>
+  );
+}
+
+// What drops down under a flat in the list: everything about the lead, read-only. The unit page has the rest.
+export default function UnitDropdown({ id }) {
+  const { data: u, error } = useGet(`/api/units/${encodeURIComponent(id)}`, true);
+  const [tab, setTab] = useState('timeline');
+  if (!u || error) return <PageState error={error} label="Loading the lead" />;
+  const count = (k) => u.activity.filter((e) => e.kind === k).length;
+  const TABS = [
+    ['timeline', 'Timeline'], ['details', 'Lead details'], ['qual', 'Qualification'], ['calls', 'Call trail', count('call')], ['society', 'Society & pricing'],
+    ...(u.visits.length ? [['visit', 'Visit report']] : []), ['notes', 'Notes', count('note')],
+  ];
+  return (
+    <div className="ud">
+      <div className="ud-head">
+        <Pills label="Lead sections" items={TABS} value={tab} onPick={setTab} />
+        <Link className="btn-link" to={`/units/${u.id}`}>Open full page</Link>
+      </div>
+      {tab === 'timeline' && <Timeline u={u} />}
+      {tab === 'details' && <Details u={u} />}
+      {tab === 'qual' && <Qualification u={u} />}
+      {tab === 'calls' && <Calls u={u} />}
+      {tab === 'society' && <Society u={u} />}
+      {tab === 'visit' && <Visit u={u} />}
+      {tab === 'notes' && <Timeline u={u} only="note" />}
+    </div>
+  );
+}

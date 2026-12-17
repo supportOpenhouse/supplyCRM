@@ -1,4 +1,5 @@
-"""One flat's live detail: its source records, visits, Form 3 terms and merged activity.
+"""One flat's live detail: its source records, visits and the field visit report, Form 3 terms, what we know about the
+society, and merged activity with calls.
 
 Bank, KYC and loan fields are deliberately never selected: they stay in the Forms app and
 Transaction Management.
@@ -9,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, time
 
 from ..db import get_conn, get_cp_conn, get_props_conn
-from .units import IST, aware, rupees
+from .units import IST, aware, bhk, bucket, clean, norm, rupees
 
 MAX_EVENTS = 200
 TERMS = ("guaranteed_sale_price", "deal_token_amount", "performance_guarantee", "total_deposit", "refundable_deposit",
@@ -17,6 +18,9 @@ TERMS = ("guaranteed_sale_price", "deal_token_amount", "performance_guarantee", 
 STEPS = (("Form 3", "Token request", "token_submitted_at"), ("Form 4", "Deal terms", "token_deal_submitted_at"),
          ("Form 5", "AMA documents", "ama_submitted_at"), ("Form 6", "AMA signed", "pending_request_submitted_at"),
          ("Form 7", "Listing details", "listing_submitted_at"), ("Form 9", "Key handover", "final_submitted_at"))
+REPORT = ("bathrooms", "balconies", "balcony_details", "extra_area", "gas_pipeline", "parking", "furnishing", "furnishing_details", "total_lifts",
+          "total_floors_tower", "total_flats_floor", "exit_facing", "carpet_area", "visit_remarks", "video_link")
+PHOTOS = (("Exit compass", "exit_compass_image"), ("Parking", "parking_image"), ("Lift panel", "lift_panel_image"))
 DIRECT_ACTIONS = ("create", "stage_change", "bulk_stage_change", "visit_scheduled", "visit_cancelled", "visit_rescheduled",
                   "auto_assign", "assigned_rms", "relisted", "recreated")
 
@@ -36,7 +40,7 @@ def _words(s) -> str:
 
 
 def _event(at, title, text=None, who=None, source=None):
-    return {"at": at, "title": title, "text": text or None, "who": who or None, "source": source}
+    return {"at": at, "kind": "note" if title == "Note" else "stage", "title": title, "text": text or None, "who": who or None, "source": source}
 
 
 def _direct_events(refs):
@@ -63,6 +67,21 @@ def _direct_events(refs):
         out += [_event(datetime.fromisoformat(n["created_at"]), "Note", n.get("body"), n.get("author_name"), "Direct")
                 for n in r["note_thread"] or [] if n.get("created_at")]
     return out
+
+
+def _call_events(refs, phones):
+    """Direct's own rule for a lead's calls (its bonvoice.py lead_calls): Bonvoice by lead ID, the RMs' phones by the seller's
+    number. `phones` = real sellers' only (matches.seller_phones): a CP's number would bring in every call about their other flats."""
+    rows = _query(get_conn, """
+        SELECT * FROM (
+          SELECT c.start_at AS at, c.direction ILIKE 'in%%' AS incoming, c.status = 'ANSWERED' AS ok, extract(epoch FROM c.end_at - c.start_at)::int AS secs, COALESCE(u.name, c.placed_by) AS who
+          FROM call_logs c LEFT JOIN users u ON u.email = lower(COALESCE(c.placed_by, c.raw->'callBackParams'->>'actor')) WHERE c.oh_id = ANY(%s) AND c.leg = 'A' AND c.start_at IS NOT NULL
+          UNION ALL
+          SELECT m.started_at, m.call_type <> 'out', m.call_type IN ('in', 'out') AND m.duration_seconds > 0, m.duration_seconds, COALESCE(u.name, m.rm_email)
+          FROM meeting_app_calls m LEFT JOIN users u ON u.id = m.rm_user_id WHERE m.other_number10 = ANY(%s)) x
+        ORDER BY at DESC LIMIT %s""", (refs, phones, MAX_EVENTS))
+    return [{**_event(r["at"], "Incoming call" if r["incoming"] else "Call", f"Connected, {r['secs'] // 60}:{r['secs'] % 60:02d}" if r["ok"] and r["secs"] else "Connected" if r["ok"] else "Not connected",
+                      r["who"], "Direct"), "kind": "call", "ok": r["ok"]} for r in rows]
 
 
 def _cp_events(sub_ids):
@@ -112,31 +131,65 @@ def _forms_events(uids):
     return out
 
 
-def _closure(uid):
-    cols = ", ".join((*TERMS, *(s[2] for s in STEPS), "token_approval", "token_approval_by", "token_approval_at"))
-    r = _query(get_props_conn, f"SELECT {cols} FROM properties WHERE uid = %s", (uid,))[0]
-    if not r["token_submitted_at"]:
+def _form(uid):
+    """The flat's Forms record: what the field exec filled in (once the visit is done) and the closure (once a token is asked for)."""
+    cols = ", ".join((*TERMS, *(s[2] for s in STEPS), *REPORT, *(c for _, c in PHOTOS), "token_approval", "token_approval_by", "token_approval_at",
+                      "seller_location", "seller_residential_status", "visit_submitted_at"))
+    return _query(get_props_conn, f"SELECT {cols} FROM properties WHERE uid = %s", (uid,))[0]
+
+
+def _closure(uid, r):
+    if not r or not r["token_submitted_at"]:
         return None
     return {"uid": uid, "steps": [{"form": f, "label": l, "at": r[c]} for f, l, c in STEPS],
             "terms": {**{k: r[k] for k in TERMS}, "guaranteed_sale_price": rupees(r["guaranteed_sale_price"])},
             "approval": {"decision": r["token_approval"], "by": r["token_approval_by"], "at": r["token_approval_at"]}}
 
 
-def load(u: dict) -> dict:
+def _report(uid, r):
+    if not r or not r["visit_submitted_at"]:
+        return None
+    web = lambda v: str(v or "").startswith(("https://", "http://"))
+    sides = [b for b in r["balcony_details"] or [] if isinstance(b, dict)]
+    photos = [(label, r[c]) for label, c in PHOTOS] + [(f"Balcony {i} {what}", b.get(k)) for i, b in enumerate(sides, 1) for what, k in (("compass", "compass_image"), ("view", "view_image"))]
+    return {"uid": uid, "at": r["visit_submitted_at"], **{k: r[k] for k in REPORT}, "video_link": r["video_link"] if web(r["video_link"]) else None,
+            "balcony_details": [{k: b.get(k) for k in ("attached_to", "facing", "view")} for b in sides], "photos": [{"label": l, "url": v} for l, v in photos if web(v)]}
+
+
+def _homes(city, name):
+    """Our own homes in the society: Demand's list, dead ones left out."""
+    rows = _query(get_props_conn, """
+        SELECT p.city, p.uid, p.tower_no, p.unit_no, p.configuration, p.area_sqft AS area, p.floor, p.exit_facing, d.listing_price, d.availability_status AS status, p.listing_submitted_at AS listed_at
+        FROM demand_details d JOIN properties p USING (uid) WHERE regexp_replace(lower(p.society_name), '[^a-z0-9]', '', 'g') = %s AND d.availability_status <> 'Dead'
+        ORDER BY p.listing_submitted_at DESC NULLS LAST, p.uid""", (norm(name),))
+    return [{"uid": h["uid"], "tower": clean(h["tower_no"]), "unit": clean(h["unit_no"]), "bhk": bhk(h["configuration"]), "area": h["area"], "floor": clean(h["floor"]), "facing": h["exit_facing"],
+             "price": rupees(h["listing_price"]), "status": h["status"], "listed_at": h["listed_at"]} for h in rows if bucket(h["city"]) == city]
+
+
+def _society(city, name, raw):
+    """The society's facts and its price list by size, from what units.fetch already holds."""
+    here, soc = (city, norm(name)), raw["societies"].get((city, norm(name)), {})
+    sizes = [{"bhk": k[2], "area": a, "price": price, "acq_price": acq} for k, rows in raw["prices"].items() if k[:2] == here for a, acq, price in rows]
+    return {"locality": soc.get("locality"), "possession_year": soc.get("possession_year"), "sizes": sorted(sizes, key=lambda s: (s["area"], s["bhk"]))}
+
+
+def load(u: dict, raw: dict, owner_phone) -> dict:
     recs = u["records"]
     refs = {k: [r["ref"] for r in recs if r["kind"] == k] for k in "DCF"}
     main = refs["F"] and (u["id"] if u["id"] in refs["F"] else refs["F"][-1])
-    with ThreadPoolExecutor(4) as pool:      # three databases: wait for the slowest, not the sum
-        jobs = []
+    phones = sorted({r["phone"] for r in recs if r["phone"] and owner_phone(r["phone"])})
+    with ThreadPoolExecutor(6) as pool:      # three databases: wait for the slowest, not the sum
+        jobs = [pool.submit(_call_events, refs["D"], phones)] if refs["D"] or phones else []
         if refs["D"]:
             jobs.append(pool.submit(_direct_events, refs["D"]))
         if refs["C"]:
             jobs.append(pool.submit(_cp_events, [r["sub_id"] for r in recs if r["kind"] == "C"]))
         if refs["F"]:
             jobs.append(pool.submit(_forms_events, refs["F"]))
-        closure = pool.submit(_closure, main) if main else None
+        form = pool.submit(_form, main) if main else None
+        homes = pool.submit(_homes, u["city"], u["society"])
         events = [e for j in jobs for e in j.result()]
-        closure = closure.result() if closure else None
+        form, homes = form.result() if form else None, homes.result()
     events.sort(key=lambda e: e["at"], reverse=True)
     keep = ("kind", "ref", "channel", "at", "ask", "stage", "detail", "owner", "cp_code", "cp_name", "cp_phone", "dup")
     return {
@@ -145,6 +198,10 @@ def load(u: dict) -> dict:
                            for r in recs if r["kind"] != "F"), key=lambda r: r["ref"] != (u["linked"] or {}).get("ref")),
         "visits": [{k: r.get(k) for k in ("ref", "visit_date", "visit_time", "field_exec", "owner", "stage", "detail")}
                    for r in reversed(recs) if r["kind"] == "F"],
-        "closure": closure,
+        "closure": _closure(main, form), "report": _report(main, form),
+        "seller_lives": " · ".join(x for x in (form["seller_location"], form["seller_residential_status"]) if x) if form else None,
+        "occupancy": form and form["occupancy_status"] or next((r["occupancy"] for r in reversed(recs) if r.get("occupancy")), None),
+        "registry": form and form["registry_status"], "cp_contact": bool(u["phone"]) and not owner_phone(u["phone"]),
+        "society_info": {**_society(u["city"], u["society"], raw), "homes": homes},
         "activity": events[:MAX_EVENTS],
     }

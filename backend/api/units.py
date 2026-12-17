@@ -15,7 +15,7 @@ from flask import Blueprint, Response, jsonify, request
 
 from .. import config
 from ..cached import Cached, in_background
-from ..services import decisions, unit_detail, units as svc
+from ..services import decisions, matches, unit_detail, units as svc
 from .auth import require_auth
 
 bp = Blueprint("units", __name__, url_prefix="/api/units")
@@ -222,5 +222,7 @@ def one(ref: str):
     u = d["by_ref"].get(ref.upper())
     if not u:
         return jsonify({"error": f"No flat found for {ref}"}), 404
+    if "owner_phone" not in d:
+        d["owner_phone"] = matches.seller_phones(d["units"])
     return jsonify({**_row(u), "days": _days(u, datetime.now(timezone.utc)), "seller": u["seller"], "phone": u["phone"],
-                    "stages": svc.STAGES, "as_of": d["as_of"], **unit_detail.load(u)})
+                    "stages": svc.STAGES, "as_of": d["as_of"], **unit_detail.load(u, d["raw"], d["owner_phone"])})

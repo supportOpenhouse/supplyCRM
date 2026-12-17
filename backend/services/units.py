@@ -70,10 +70,10 @@ LEFT JOIN users u ON u.id = i.assigned_rm_ids[1]
 LEFT JOIN (SELECT entity_id, max(created_at) AS at FROM activity_log
            WHERE entity_type = 'inventory' AND field = 'stage' GROUP BY 1) s ON s.entity_id = i.oh_id
 WHERE NOT i.consider_deleted AND i.oh_id IS NOT NULL"""
-PRICE_SQL = "SELECT city, society, bhk, area_sqft, acq_price FROM oh_pricing WHERE acq_price IS NOT NULL AND area_sqft IS NOT NULL"
+PRICE_SQL = "SELECT city, society, bhk, area_sqft, acq_price, price FROM oh_pricing WHERE acq_price IS NOT NULL AND area_sqft IS NOT NULL"
 CP_SQL = """
 SELECT s.id, s.public_id, COALESCE(s.city, ci.name) AS city, COALESCE(NULLIF(s.society, ''), s.society_name) AS society,
-       s.tower, s.unit_no, s.bhk, s.sqft, s.floor, s.asking_price, s.status, s.status_reason, s.submitted_at,
+       s.tower, s.unit_no, s.bhk, s.sqft, s.floor, s.asking_price, s.status, s.status_reason, s.submitted_at, s.occupancy_status,
        cp.cp_code, cp.name AS cp_name, cp.phone AS cp_phone, r.name AS owner, e.at AS stage_at
 FROM submissions s
 JOIN channel_partners cp ON cp.id = s.cp_id
@@ -95,7 +95,7 @@ LEFT JOIN (SELECT uid, min(created_at) FILTER (WHERE action <> 'email_token_requ
                   min(created_at) FILTER (WHERE action = 'email_token_request') AT TIME ZONE 'Asia/Kolkata' AS token_mailed
            FROM activity_logs WHERE action IN ('visit_submitted', 'visit_resubmitted', 'email_token_request') GROUP BY uid) l USING (uid)
 WHERE p.replicated IS NOT TRUE"""
-SOCIETY_SQL = "SELECT city, society_name, micro_market, category FROM master_societies"
+SOCIETY_SQL = "SELECT city, society_name, micro_market, category, locality, possession_year FROM master_societies"
 
 
 # ── normalising ──────────────────────────────────────────────────────
@@ -233,7 +233,7 @@ def from_cp(r) -> dict:
             "area": r["sqft"], "floor": clean(r["floor"]), "ask": r["asking_price"], "offer": None, "stage": stage,
             "detail": detail, "stage_at": aware(r["stage_at"] or r["submitted_at"]), "at": aware(r["submitted_at"]),
             "owner": r["owner"], "follow_up": None, "channel": "CP", "cp_code": r["cp_code"], "cp_name": r["cp_name"],
-            "cp_phone": phone10(r["cp_phone"]), "seller": None, "phone": "",
+            "cp_phone": phone10(r["cp_phone"]), "occupancy": r["occupancy_status"], "seller": None, "phone": "",
             "dup": r["status"] == "Rejected" and r["status_reason"] in DUP_REASONS}
 
 
@@ -391,11 +391,12 @@ def fetch() -> dict:
         (direct, price_rows), (subs,), (forms, society_rows) = d.result(), c.result(), f.result()
     prices = defaultdict(list)
     for p in price_rows:
-        prices[(bucket(p["city"]), norm(p["society"]), bhk(p["bhk"]))].append((p["area_sqft"], p["acq_price"]))
+        prices[(bucket(p["city"]), norm(p["society"]), bhk(p["bhk"]))].append((p["area_sqft"], p["acq_price"], p["price"]))
     return {
         "records": without_tests([from_direct(r) for r in direct] + [from_cp(r) for r in subs] + [from_forms(r) for r in forms]), "prices": prices,
         "societies": {(bucket(s["city"]), norm(s["society_name"])): {
-            "name": s["society_name"], "micro_market": s["micro_market"], "tier": s["category"]} for s in society_rows},
+            "name": s["society_name"], "micro_market": s["micro_market"], "tier": s["category"],
+            "locality": s["locality"], "possession_year": s["possession_year"]} for s in society_rows},
         "as_of": datetime.now(timezone.utc)}
 
 

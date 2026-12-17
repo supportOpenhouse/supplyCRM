@@ -1,7 +1,10 @@
-import { Link, useNavigate } from 'react-router-dom';
+import { Fragment, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { formatDateCompact, formatPrice, isDateBeforeToday } from '../../utils/format.js';
+import { IconChevron } from '../icons.jsx';
 import SlideText from '../SlideText.jsx';
 import SortHead from './SortHead.jsx';
+import UnitDropdown from './UnitDropdown.jsx';
 import { Sources, Stage, flatName } from './bits.jsx';
 
 // See SortHead. Widths are strict; Flat takes whatever is left.
@@ -23,7 +26,8 @@ function NextDate({ u }) {
 }
 
 export default function UnitsTable({ items, sort, onSort }) {
-  const nav = useNavigate();
+  const [open, setOpen] = useState(null);      // one row at a time
+  const flip = (id) => setOpen((o) => (o === id ? null : id));
   if (!items.length) return <div className="card-block"><div className="empty-state">No flats match these filters.</div></div>;
   return (
     <div className="inv-table-wrap">
@@ -31,8 +35,11 @@ export default function UnitsTable({ items, sort, onSort }) {
         <SortHead cols={COLS} sort={sort} fallback="stage_at:desc" onSort={onSort} />
         <tbody>
           {items.map((u) => (
-            <tr key={u.id} className="inv-row" onClick={(e) => { if (!e.target.closest('a')) nav(`/units/${u.id}`); }}>
-              <td>
+            <Fragment key={u.id}>
+            <tr className={`inv-row ${open === u.id ? 'inv-row-open' : ''}`} tabIndex={0} aria-expanded={open === u.id}
+              onClick={(e) => { if (!e.target.closest('a')) flip(u.id); }} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) flip(u.id); }}>
+              <td className="ud-flat">
+                <span className="ud-chev"><IconChevron size={14} /></span>
                 <SlideText><Link className="inv-td-society" to={`/units/${u.id}`}>{u.society} · {flatName(u)}</Link></SlideText>
                 <SlideText className="un-sub">{[u.id, u.city, u.bhk && `${u.bhk} BHK`, u.tier && `L${u.tier}`].filter(Boolean).join(' · ')}</SlideText>
               </td>
@@ -45,6 +52,8 @@ export default function UnitsTable({ items, sort, onSort }) {
               <td>{u.cp_code || '—'}</td>
               <td><SlideText><NextDate u={u} /></SlideText></td>
             </tr>
+            {open === u.id && <tr className="ud-row"><td colSpan={COLS.length}><UnitDropdown id={u.id} /></td></tr>}
+            </Fragment>
           ))}
         </tbody>
       </table>
