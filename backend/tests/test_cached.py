@@ -51,6 +51,20 @@ def test():
     ts = [threading.Thread(target=d.get) for _ in range(6)]
     [x.start() for x in ts]; [x.join() for x in ts]
     assert len(n) == 1 and d.get() == "v"
+    # keep_warm loads by itself, again after each `minutes`, and keeps going after a failed load.
+    w, fail = [], [True]
+
+    def flaky():
+        if fail[0]:
+            fail[0] = False
+            raise RuntimeError("db down")
+        w.append(1)
+        return len(w)
+    k = Cached(flaky, minutes=0.001)                  # 0.06 s
+    k.keep_warm()
+    wait(lambda: len(w) >= 3)
+    assert k._value >= 3 and time.time() - k._at < 0.5
+    logging.disable(logging.NOTSET)
 
 
 if __name__ == "__main__":

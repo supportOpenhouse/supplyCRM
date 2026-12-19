@@ -45,6 +45,20 @@ class Cached:
             with self._swap:
                 self._value, self._at = value, time.time()
 
+    def keep_warm(self) -> None:
+        """Load now and again every `minutes`, in a thread of this worker, so no reader ever waits for a load.
+        Call it in each worker (create_app, without gunicorn --preload): a thread does not survive a fork."""
+        def run():
+            while True:
+                try:
+                    self.refresh()
+                except Exception:
+                    log.exception("keep-warm load failed; trying again in %d s", self._ttl)
+                    time.sleep(self._ttl)
+                    continue
+                time.sleep(max(0.05, self._at + self._ttl - time.time()))
+        threading.Thread(target=run, daemon=True, name="keep-warm").start()
+
     def replace(self, old, new) -> None:
         """Put `new` in place of `old`, unless a refresh got there first."""
         with self._swap:

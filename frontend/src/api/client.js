@@ -54,7 +54,17 @@ async function request(method, path, body) {
     throw err;
   }
   const text = await res.text();
-  const data = text ? JSON.parse(text) : null;
+  let data = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    // Not JSON: the host's own error page (a timeout or a crashed worker), not our API.
+    const err = new Error(res.ok
+      ? 'The server sent back something unexpected. Please retry.'
+      : `Server error ${res.status}: the server took too long or failed. Please retry in a minute.`);
+    err.status = res.status;
+    throw err;
+  }
   if (!res.ok) {
     // `token` gate: a 401 with no token is just a failed sign-in, not an expiry.
     if (res.status === 401 && token) sessionExpired();
