@@ -82,11 +82,7 @@ def create_app() -> Flask:
     app.register_blueprint(performance_api.bp)
     app.register_blueprint(price_checks_api.bp)
 
-    # Pipeline, Units, Home, Visits, Partners and Payouts all wait on these. Loaded at start-up and kept fresh,
-    # so a page never waits for a rebuild (one took long enough to end in the host's HTML error page).
-    units_api._flats.keep_warm()
-    partners_api._raw.keep_warm()
-    payouts_api._raw.keep_warm()
+    # The slow caches are kept warm per worker by gunicorn.conf.py (post_worker_init), never here: see there.
     return app
 
 

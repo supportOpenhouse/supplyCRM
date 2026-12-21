@@ -47,7 +47,8 @@ class Cached:
 
     def keep_warm(self) -> None:
         """Load now and again every `minutes`, in a thread of this worker, so no reader ever waits for a load.
-        Call it in each worker (create_app, without gunicorn --preload): a thread does not survive a fork."""
+        Only ever call it in a worker after the fork (gunicorn.conf.py), never at import: a thread does not survive a
+        fork, and a lock it held at that moment stays locked in the child for good."""
         def run():
             while True:
                 try:
