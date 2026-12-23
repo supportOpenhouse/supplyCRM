@@ -1,8 +1,8 @@
 """Postgres connection helpers.
 
 Three lazily-created connection pools, one per DSN: app DB = Direct Inventory
-(read/write, maxconn 10), properties DB (read-only, maxconn 5) and CP Inventory
-Portal DB (read-only, maxconn 3). get_conn()/get_props_conn()/get_cp_conn() hand out a
+(read/write, maxconn 10), properties DB (read-only, maxconn 9) and CP Inventory
+Portal DB (read-only, maxconn 9; 9 = 4 request threads + 3 keep-warm + 2 refreshes per process). get_conn()/get_props_conn()/get_cp_conn() hand out a
 thin wrapper that behaves exactly like a raw psycopg2 connection, except that
 .close() returns the connection to its pool (rolling back any open
 transaction, and discarding broken connections) instead of closing it. If a
@@ -154,7 +154,7 @@ def get_props_conn():
     """READ-ONLY properties DB (pooled). Never write."""
     if not config.PROPERTIES_DB_URL:
         raise RuntimeError("PROPERTIES_DB_URL is not set")
-    return _checkout(config.PROPERTIES_DB_URL, maxconn=5, readonly=True)
+    return _checkout(config.PROPERTIES_DB_URL, maxconn=9, readonly=True)
 
 
 def get_props_write_conn():
@@ -169,7 +169,7 @@ def get_cp_conn():
     """READ-ONLY CP Inventory Portal DB (pooled). Never write."""
     if not config.CP_DB_URL:
         raise RuntimeError("CP_DB_URL is not set")
-    return _checkout(config.CP_DB_URL, maxconn=3, readonly=True)
+    return _checkout(config.CP_DB_URL, maxconn=9, readonly=True)
 
 
 def get_meetings_conn():

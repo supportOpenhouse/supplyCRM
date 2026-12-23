@@ -125,7 +125,66 @@ def test_forms_dates():
     assert u.from_forms(forms(**follow, poc_comments_at=datetime(2026, 12, 10, 1)))["follow_up"] is None
 
 
+def test_patch_one():
+    from backend.tests import throwaway
+    throwaway.use(); throwaway.reset()                  # assemble() reads the match answers from the Direct DB
+    raw = {"records": [rec("F", "R1", "Visit scheduled"), rec("D", "D9", "New", tower="B", unit="101"), rec("C", "R1", "New", tower="C", unit="7")],
+           "prices": {"k": 1}, "societies": {}, "as_of": NOW}
+    before = u.assemble(raw)
+    patched = u.patch(raw, "F", "R1", [rec("F", "R1", "Token")])
+    assert [r["stage"] for r in raw["records"]] == ["Visit scheduled", "New", "New"], "cached raw must not change"
+    assert (patched["prices"], patched["societies"], patched["as_of"]) == (raw["prices"], raw["societies"], raw["as_of"])
+    after = u.assemble(patched)
+    stages = lambda a: sorted((x["tower"], x["stage"]) for x in a["units"])
+    assert stages(before) == [("A", "Visit scheduled"), ("B", "New"), ("C", "New")]
+    assert stages(after) == [("A", "Token"), ("B", "New"), ("C", "New")]            # the CP record with the same ref is another kind: kept
+    gone = u.patch(raw, "D", "D9", [])
+    assert [r["ref"] for r in gone["records"]] == ["R1", "R1"]                          # a row that no longer qualifies drops out
+
+
+def test_fetch_one():
+    from backend.tests import throwaway
+    throwaway.use(); throwaway.reset()
+    for uid in ("F7", "F8"):
+        throwaway.seed("props", "properties", uid=uid, city="Noida", society_name="Ace", tower_no="A", unit_no=uid)
+    got = u.fetch_one("F", "F7")
+    assert [(r["kind"], r["ref"], r["unit"]) for r in got] == [("F", "F7", "F7")], got
+    for oh in ("OH1", "OH2"):
+        throwaway.seed("direct", "inventory", oh_id=oh, city="Noida", listing_link=oh, society="Ace", tower="B", unit_no=oh)
+    assert [r["ref"] for r in u.fetch_one("D", "OH2")] == ["OH2"]
+    cp = throwaway.seed("cp", "channel_partners", cp_code="CP1", name="P", phone="9999999999")
+    a = throwaway.seed("cp", "submissions", cp_id=cp["id"], society_name="Ace", public_id="CP-1")
+    b = throwaway.seed("cp", "submissions", cp_id=cp["id"], society_name="Ace")
+    assert [r["ref"] for r in u.fetch_one("C", "CP-1")] == ["CP-1"]
+    assert [r["sub_id"] for r in u.fetch_one("C", f"S{b['id']}")] == [b["id"]] and not u.fetch_one("C", f"S{a['id']}")
+    assert u.fetch_one("F", "nope") == []
+    throwaway.reset()
+
+
+def test_late_change_is_reread():
+    """A lower change id that commits after a higher one is still re-read (ids are handed out at insert, not commit)."""
+    from backend.api import units as api_units
+    from backend.tests import throwaway
+    throwaway.use(); throwaway.reset()
+    api_units._flats.refresh()
+    real, asked = u.fetch_one, []
+    u.fetch_one = lambda kind, ref: asked.append(ref) or []
+    try:
+        throwaway.seed("direct", "supplycrm_changes", id=6, kind="F", ref="X6")
+        api_units._data()
+        assert "X6" in asked and api_units._flats.get()["change_version"] == (1, 6)
+        asked.clear()
+        api_units._data()
+        assert asked == []                                                     # nothing new: one query, no re-read
+        throwaway.seed("direct", "supplycrm_changes", id=5, kind="F", ref="X5")   # commits late, below the max
+        api_units._data()
+        assert "X5" in asked and api_units._flats.get()["change_version"] == (2, 6), asked
+    finally:
+        u.fetch_one = real
+        throwaway.reset()
+
+
 if __name__ == "__main__":
-    for f in (test_normalising, test_test_records_are_dropped, test_tracker_status, test_forms_dates, test_grouping, test_stage_rules, test_linked_source, test_prices_and_flags):
+    for f in (test_normalising, test_test_records_are_dropped, test_tracker_status, test_forms_dates, test_grouping, test_stage_rules, test_linked_source, test_prices_and_flags, test_patch_one, test_fetch_one, test_late_change_is_reread):
         f()
     print("ok")

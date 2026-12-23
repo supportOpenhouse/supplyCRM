@@ -7,7 +7,7 @@ from collections import Counter
 from flask import Blueprint, g, jsonify, request
 
 from ..services import decisions, matches as svc
-from .auth import require_auth
+from .auth import require_page
 from .units import PAGE_SIZE, _data
 
 bp = Blueprint("matches", __name__, url_prefix="/api/matches")
@@ -41,7 +41,7 @@ def _need_table():
 
 
 @bp.get("")
-@require_auth("admin")
+@require_page("match_review")
 def waiting():
     """why = any of phone|tower|unit|no_tower."""
     city, terms = (request.args.get("city") or "").strip(), (request.args.get("q") or "").lower().split()
@@ -59,7 +59,7 @@ def waiting():
 
 
 @bp.post("/decide")
-@require_auth("admin")
+@require_page("match_review")
 def decide():
     """{a, b, verdict: same | different, remember}. a and b are the two flats' ids as listed."""
     if (off := _need_table()):
@@ -81,7 +81,7 @@ def decide():
 
 
 @bp.get("/decided")
-@require_auth("admin")
+@require_page("match_review")
 def decided():
     if not decisions.ready():
         return jsonify({"items": [], "total": 0, "page": 1, "pages": 1, "page_size": PAGE_SIZE, "can_save": False})
@@ -92,7 +92,7 @@ def decided():
 
 
 @bp.post("/decided/<int:decision_id>/undo")
-@require_auth("admin")
+@require_page("match_review")
 def undo(decision_id: int):
     if (off := _need_table()):
         return off

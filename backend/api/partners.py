@@ -9,7 +9,7 @@ from flask import Blueprint, jsonify, request
 from .. import config
 from ..cached import Cached
 from ..services import partners as svc
-from .auth import require_auth
+from .auth import require_page
 from .units import PAGE_SIZE, _data
 
 bp = Blueprint("partners", __name__, url_prefix="/api/partners")
@@ -34,7 +34,7 @@ _SORTS = {**{k: (lambda p, k=k: p[k]) for k in ("subs", "in_play", "visits", "to
 
 
 @bp.get("")
-@require_auth("admin")
+@require_page("partners")
 def list_partners():
     """status = any of active|slowing|quiet|never (default: everyone who has submitted). call = recent | not_recent | never."""
     get = lambda k: (request.args.get(k) or "").strip()
@@ -61,13 +61,13 @@ def list_partners():
 
 
 @bp.get("/options")
-@require_auth("admin")
+@require_page("partners")
 def options():
     return jsonify({"rms": sorted({p["rm"] for p in _partners()[0] if p["rm"]}, key=str.lower)})
 
 
 @bp.get("/<code>")
-@require_auth("admin")
+@require_page("partners")
 def one(code: str):
     rows, units = _partners()
     p = next((p for p in rows if p["code"].upper() == code.upper()), None)

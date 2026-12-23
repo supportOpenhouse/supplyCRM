@@ -1,0 +1,131 @@
+"""Local throwaway Postgres (schema only, port 5433) for write tests. Start it with `bash backend/scripts/throwaway_db.sh`.
+
+use()    points backend.db's getters (get_conn, get_props_conn, get_props_write_conn, get_cp_conn) at scrm_direct /
+         scrm_props / scrm_cp, and re-points every already-imported backend.* module that did `from ..db import get_x`.
+         Also sets config.DATABASE_URL / PROPERTIES_DB_URL / CP_DB_URL. Raises unless every host is localhost / 127.0.0.1.
+reset()  truncates every table in the three databases.
+seed(db, table, **cols) -> row dict (INSERT ... RETURNING *); one(db, sql, params) -> row dict or None.
+db is "direct" | "props" | "cp". Run the self-check: python -m backend.tests.throwaway
+"""
+import sys
+from urllib.parse import urlparse
+
+import psycopg2
+from psycopg2 import sql
+from psycopg2.extras import Json, RealDictCursor
+
+from backend import config, db
+
+LOCAL = {k: f"postgresql://postgres@localhost:5433/scrm_{k}" for k in ("direct", "props", "cp")}
+_ORIGINAL = {n: getattr(db, n) for n in ("get_conn", "get_props_conn", "get_props_write_conn", "get_cp_conn", "get_meetings_conn", "get_tmd_conn")}
+_urls = dict(LOCAL)
+
+
+def _connect(key, readonly=False):
+    conn = psycopg2.connect(_urls[key], cursor_factory=RealDictCursor)
+    if readonly:
+        conn.set_session(readonly=True)
+    return conn
+
+
+def _no_external(name):
+    def fake():
+        raise RuntimeError(f"throwaway: no Meetings/TMD in tests ({name})")
+    return fake
+
+
+def use(**urls):
+    """urls overrides LOCAL (keys direct / props / cp); any non-local host raises before anything is patched."""
+    new = {**LOCAL, **urls}
+    for key, url in new.items():
+        if urlparse(url).hostname not in ("localhost", "127.0.0.1"):
+            raise RuntimeError(f"throwaway refuses {key}: host is not localhost")
+    _urls.update(new)
+    config.DATABASE_URL, config.PROPERTIES_DB_URL, config.CP_DB_URL = _urls["direct"], _urls["props"], _urls["cp"]
+    config.MEETINGS_DATABASE_URL = config.TMD_DATABASE_URL = ""
+    fakes = {"get_conn": lambda: _connect("direct"),
+             "get_props_conn": lambda: _connect("props", readonly=True),
+             "get_props_write_conn": lambda: _connect("props"),
+             "get_cp_conn": lambda: _connect("cp", readonly=True),
+             "get_meetings_conn": _no_external("get_meetings_conn"),
+             "get_tmd_conn": _no_external("get_tmd_conn")}
+    for name, fake in fakes.items():
+        for mod in [db, *(m for n, m in list(sys.modules.items()) if n.startswith("backend.") and m is not None)]:
+            if getattr(mod, name, None) in (_ORIGINAL[name], fakes.get(name)) or mod is db:
+                setattr(mod, name, fake)
+
+
+def reset():
+    for key in ("direct", "props", "cp"):
+        conn = _connect(key)
+        with conn, conn.cursor() as cur:
+            cur.execute("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
+            tables = [r["tablename"] for r in cur.fetchall()]
+            if tables:
+                cur.execute("TRUNCATE " + ", ".join(f'"{t}"' for t in tables) + " RESTART IDENTITY CASCADE")
+        conn.close()
+
+
+def seed(db: str, table: str, **cols) -> dict:
+    conn = _connect(db)
+    with conn, conn.cursor() as cur:
+        cur.execute(sql.SQL("INSERT INTO {} ({}) VALUES ({}) RETURNING *").format(
+            sql.Identifier(table), sql.SQL(", ").join(map(sql.Identifier, cols)), sql.SQL(", ").join([sql.Placeholder()] * len(cols))),
+            [Json(v) if isinstance(v, dict) else v for v in cols.values()])
+        row = cur.fetchone()
+    conn.close()
+    return row
+
+
+def one(db: str, sql: str, params=()) -> dict | None:
+    conn = _connect(db)
+    with conn, conn.cursor() as cur:
+        cur.execute(sql, params)
+        row = cur.fetchone()
+    conn.close()
+    return row
+
+
+def test_throwaway_guard():
+    try:
+        use(props="postgresql://u:p@ep-prod.neon.tech/neondb")
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("use() accepted a non-localhost URL")
+    assert db.get_props_conn is _ORIGINAL["get_props_conn"], "guard must refuse before patching"
+
+
+def test_use_and_reset():
+    from backend.services import price_checks  # imports get_props_conn by name
+    use()
+    reset()
+    assert price_checks.get_props_conn is db.get_props_conn is not _ORIGINAL["get_props_conn"]
+    row = seed("props", "properties", uid="TW1", city="Noida")
+    assert row["uid"] == "TW1"
+    conn = db.get_props_conn()
+    with conn, conn.cursor() as cur:
+        cur.execute("SELECT city FROM properties WHERE uid = 'TW1'")
+        assert cur.fetchone() == {"city": "Noida"}
+    conn.close()
+    assert one("props", "SELECT 1 AS x FROM properties WHERE uid = 'nope'") is None
+    assert one("direct", "SELECT 1")  # direct works
+    for getter in (db.get_tmd_conn, db.get_meetings_conn):
+        try:
+            getter()
+        except RuntimeError as e:
+            assert "no Meetings/TMD" in str(e)
+        else:
+            raise AssertionError("external getter did not raise")
+    from backend.services import payouts
+    assert payouts.get_tmd_conn is db.get_tmd_conn
+    cities = seed("direct", "users", email="a@b.c", role="admin", cities=["Noida", "Gurgaon"])["cities"]
+    assert cities == ["Noida", "Gurgaon"], cities
+    reset()
+    assert one("props", "SELECT count(*) AS n FROM properties")["n"] == 0
+
+
+if __name__ == "__main__":
+    test_throwaway_guard()
+    test_use_and_reset()
+    print("ok")

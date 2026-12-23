@@ -9,7 +9,7 @@ from .. import config
 from ..cached import Cached
 from ..services import payouts as svc
 from ..services.visits import date_range
-from .auth import require_auth
+from .auth import require_page
 from .units import PAGE_SIZE, _data, _today
 
 bp = Blueprint("payouts", __name__, url_prefix="/api/payouts")
@@ -29,7 +29,7 @@ _PARTNERS = {"cp": lambda p: p["cp_name"].lower(), "last_paid": lambda p: p["las
 
 
 @bp.get("")
-@require_auth("admin")
+@require_page("payouts")
 def payouts():
     """view = deals (default) | partners. status and milestone take several values separated by '|'. range applies to the payment day.
     With no status picked, deals billed offline (before the CP app) stay out of the list."""

@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext.jsx';
+import { canOpen, useAuth } from '../contexts/AuthContext.jsx';
 import { useTheme } from '../contexts/ThemeContext.jsx';
 import BusyOverlay from './BusyOverlay.jsx';
 import LoadingVeil from './LoadingVeil.jsx';
 import { isFestive } from '../utils/festive.js';
-import { IconHome, IconPipeline, IconVisit, IconQualified, IconToken, IconUsers, IconTicketTag, IconTasks, IconMoney, IconReport, IconSun, IconMoon, IconMenu, IconLogout, IconChevron, IconPhone } from './icons.jsx';
+import { IconHome, IconPipeline, IconVisit, IconQualified, IconToken, IconUsers, IconTicketTag, IconTasks, IconMoney, IconReport, IconSun, IconMoon, IconMenu, IconLogout, IconChevron, IconPhone, IconLogs } from './icons.jsx';
 
 // Modules ported from Direct / CP portals get a nav entry + TITLES key here.
-const TITLES = { home: 'Home', pipeline: 'Pipeline', units: 'Units', visits: 'Visits', 'price-checks': 'Price checks', 'match-review': 'Match review', approvals: 'Approvals', payouts: 'CP payouts', partners: 'Channel partners', performance: 'Performance', analytics: 'Analytics', profile: 'My Profile' };
+const TITLES = { home: 'Home', pipeline: 'Pipeline', units: 'Units', visits: 'Visits', 'price-checks': 'Price checks', 'match-review': 'Match review', approvals: 'Approvals', payouts: 'CP payouts', partners: 'Channel partners', performance: 'Performance', analytics: 'Analytics', logs: 'Logs', profile: 'My Profile' };
 
 function initials(name, email) {
   const s = (name || (email || '').split('@')[0] || '').trim();
@@ -50,6 +50,17 @@ export default function Layout() {
     </NavLink>
   );
 
+  // `page` = the access key (backend/services/access.py). Pages the person may not open are left out, and so is a heading with none left.
+  const section = (label, items) => {
+    const shown = items.filter((i) => canOpen(user, i.page));
+    return shown.length > 0 && (
+      <>
+        <div className="sidebar-section-label">{label}</div>
+        {shown.map(navItem)}
+      </>
+    );
+  };
+
   return (
     <div className={`app-shell ${collapsed ? 'collapsed' : ''}`}>
       <aside className={`sidebar ${mobileOpen ? 'open' : ''}`}>
@@ -67,20 +78,24 @@ export default function Layout() {
         </button>
 
         <nav className="sidebar-nav">
-          <div className="sidebar-section-label">Work</div>
-          {navItem({ to: '/home', label: 'Home', Icon: IconHome })}
-          {navItem({ to: '/pipeline', label: 'Pipeline', Icon: IconPipeline })}
-          {navItem({ to: '/units', label: 'Units', Icon: IconTicketTag })}
-          {navItem({ to: '/visits', label: 'Visits', Icon: IconVisit })}
-          {navItem({ to: '/price-checks', label: 'Price checks', Icon: IconPhone })}
-          {navItem({ to: '/match-review', label: 'Match review', Icon: IconQualified })}
-          <div className="sidebar-section-label">Close</div>
-          {navItem({ to: '/approvals', label: 'Approvals', Icon: IconToken })}
-          {navItem({ to: '/payouts', label: 'CP payouts', Icon: IconMoney })}
-          <div className="sidebar-section-label">Insights</div>
-          {navItem({ to: '/performance', label: 'Performance', Icon: IconTasks })}
-          {navItem({ to: '/partners', label: 'Channel partners', Icon: IconUsers })}
-          {navItem({ to: '/analytics', label: 'Analytics', Icon: IconReport })}
+          {section('Work', [
+            { to: '/home', page: 'home', label: 'Home', Icon: IconHome },
+            { to: '/pipeline', page: 'pipeline', label: 'Pipeline', Icon: IconPipeline },
+            { to: '/units', page: 'units', label: 'Units', Icon: IconTicketTag },
+            { to: '/visits', page: 'visits', label: 'Visits', Icon: IconVisit },
+            { to: '/price-checks', page: 'price_checks', label: 'Price checks', Icon: IconPhone },
+            { to: '/match-review', page: 'match_review', label: 'Match review', Icon: IconQualified },
+          ])}
+          {section('Close', [
+            { to: '/approvals', page: 'approvals', label: 'Approvals', Icon: IconToken },
+            { to: '/payouts', page: 'payouts', label: 'CP payouts', Icon: IconMoney },
+          ])}
+          {section('Insights', [
+            { to: '/performance', page: 'performance', label: 'Performance', Icon: IconTasks },
+            { to: '/partners', page: 'partners', label: 'Channel partners', Icon: IconUsers },
+            { to: '/analytics', page: 'analytics', label: 'Analytics', Icon: IconReport },
+            { to: '/logs', page: 'logs', label: 'Logs', Icon: IconLogs },
+          ])}
         </nav>
 
         <div className="sidebar-foot">

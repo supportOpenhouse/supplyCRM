@@ -64,7 +64,7 @@ DUP_REASONS = {"Duplicacy", "Duplicate Rejected"}
 
 DIRECT_SQL = """
 SELECT i.oh_id, i.city, i.society, i.tower, i.unit_no, i.bedrooms, i.area_sqft, i.floor, i.price, i.seller_name,
-       i.seller_phone, i.stage, i.stage_reason, i.follow_up_at, i.created_at, u.name AS owner, s.at AS stage_at
+       i.seller_phone, i.stage, i.stage_reason, i.follow_up_at, i.created_at, i.assigned_rm_ids, u.name AS owner, s.at AS stage_at
 FROM inventory i
 LEFT JOIN users u ON u.id = i.assigned_rm_ids[1]
 LEFT JOIN (SELECT entity_id, max(created_at) AS at FROM activity_log
@@ -74,7 +74,7 @@ PRICE_SQL = "SELECT city, society, bhk, area_sqft, acq_price, price FROM oh_pric
 CP_SQL = """
 SELECT s.id, s.public_id, COALESCE(s.city, ci.name) AS city, COALESCE(NULLIF(s.society, ''), s.society_name) AS society,
        s.tower, s.unit_no, s.bhk, s.sqft, s.floor, s.asking_price, s.status, s.status_reason, s.submitted_at, s.occupancy_status,
-       cp.cp_code, cp.name AS cp_name, cp.phone AS cp_phone, r.name AS owner, e.at AS stage_at
+       cp.cp_code, cp.name AS cp_name, cp.phone AS cp_phone, COALESCE(s.listing_rm_id, cp.rm_id) AS rm_id, r.name AS owner, e.at AS stage_at
 FROM submissions s
 JOIN channel_partners cp ON cp.id = s.cp_id
 LEFT JOIN cities ci ON ci.id = s.city_id
@@ -217,7 +217,7 @@ def from_direct(r) -> dict:
             "tower": clean(r["tower"]), "unit": clean(r["unit_no"]), "bhk": bhk(r["bedrooms"]), "area": r["area_sqft"],
             "floor": clean(r["floor"]), "ask": r["price"], "offer": None, "stage": stage, "detail": detail,
             "stage_at": aware(r["stage_at"] or r["created_at"]), "at": aware(r["created_at"]),
-            "owner": r["owner"], "channel": "Direct",
+            "owner": r["owner"], "channel": "Direct", "assigned_rm_ids": r["assigned_rm_ids"],
             # Direct fills this date on every lead; only these two stages are follow-ups.
             "follow_up": r["follow_up_at"] if r["stage"] in ("call_not_received", "follow_up") else None,
             "seller": r["seller_name"], "phone": phone10(r["seller_phone"]), "dup": r["stage_reason"] == "invalid_duplicate"}
@@ -232,7 +232,7 @@ def from_cp(r) -> dict:
             "society": r["society"], "tower": clean(r["tower"]), "unit": clean(r["unit_no"]), "bhk": bhk(r["bhk"]),
             "area": r["sqft"], "floor": clean(r["floor"]), "ask": r["asking_price"], "offer": None, "stage": stage,
             "detail": detail, "stage_at": aware(r["stage_at"] or r["submitted_at"]), "at": aware(r["submitted_at"]),
-            "owner": r["owner"], "follow_up": None, "channel": "CP", "cp_code": r["cp_code"], "cp_name": r["cp_name"],
+            "owner": r["owner"], "rm_id": r["rm_id"], "follow_up": None, "channel": "CP", "cp_code": r["cp_code"], "cp_name": r["cp_name"],
             "cp_phone": phone10(r["cp_phone"]), "occupancy": r["occupancy_status"], "seller": None, "phone": "",
             "dup": r["status"] == "Rejected" and r["status_reason"] in DUP_REASONS}
 
@@ -398,6 +398,27 @@ def fetch() -> dict:
             "name": s["society_name"], "micro_market": s["micro_market"], "tier": s["category"],
             "locality": s["locality"], "possession_year": s["possession_year"]} for s in society_rows},
         "as_of": datetime.now(timezone.utc)}
+
+
+def fetch_one(kind: str, ref: str) -> list[dict]:
+    """One record's rows (usually one; none once it no longer qualifies), read with fetch()'s own SQL narrowed to its ref."""
+    if kind == "C":   # from_cp's ref: public_id, else 'S' + id
+        where, params = "q.public_id = %(ref)s OR q.public_id IS NULL AND q.id = %(id)s", {"ref": ref, "id": int(ref[1:]) if re.fullmatch(r"S\d+", ref) else None}
+    else:
+        where, params = ("q.oh_id = %(ref)s" if kind == "D" else "q.uid = %(ref)s"), {"ref": ref}
+    get, base, make = {"D": (get_conn, DIRECT_SQL, from_direct), "C": (get_cp_conn, CP_SQL, from_cp), "F": (get_props_conn, FORMS_SQL, from_forms)}[kind]
+    conn = get()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(f"SELECT * FROM ({base}) q WHERE {where}", params)
+            return without_tests([make(r) for r in cur.fetchall()])
+    finally:
+        conn.close()
+
+
+def patch(raw: dict, kind: str, ref: str, fresh: list[dict]) -> dict:
+    """A new raw (the cached one is left alone) with that record's rows swapped for `fresh`."""
+    return {**raw, "records": [r for r in raw["records"] if not (r["kind"] == kind and r["ref"] == ref)] + fresh}
 
 
 def forms_by_lead(records: list[dict]) -> dict[str, dict]:

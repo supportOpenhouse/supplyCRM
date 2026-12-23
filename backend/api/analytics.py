@@ -14,7 +14,7 @@ from flask import Blueprint, jsonify
 from .. import config
 from ..db import get_conn, get_cp_conn
 from ..services import cp_behaviour, direct_funnel
-from .auth import require_auth
+from .auth import require_page
 from .units import _data
 
 bp = Blueprint("analytics", __name__, url_prefix="/api/analytics")
@@ -56,19 +56,19 @@ def _get(name: str, fresh: bool = False) -> dict:
 
 
 @bp.get("/cp")
-@require_auth("admin")
+@require_page("analytics")
 def cp():
     return jsonify(_get("cp"))
 
 
 @bp.get("/direct")
-@require_auth("admin")
+@require_page("analytics")
 def direct():
     return jsonify(_get("direct"))
 
 
 @bp.post("/refresh/<name>")
-@require_auth("admin")
+@require_page("analytics")
 def refresh(name: str):
     if name not in _BUILDERS:
         return jsonify({"error": "unknown report"}), 404

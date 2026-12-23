@@ -20,6 +20,7 @@ from .api import analytics as analytics_api
 from .api import approvals as approvals_api
 from .api import auth as auth_api
 from .api import home as home_api
+from .api import logs as logs_api
 from .api import matches as matches_api
 from .api import partners as partners_api
 from .api import payouts as payouts_api
@@ -81,6 +82,7 @@ def create_app() -> Flask:
     app.register_blueprint(payouts_api.bp)
     app.register_blueprint(performance_api.bp)
     app.register_blueprint(price_checks_api.bp)
+    app.register_blueprint(logs_api.bp)
 
     # The slow caches are kept warm per worker by gunicorn.conf.py (post_worker_init), never here: see there.
     return app

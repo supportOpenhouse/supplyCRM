@@ -3,8 +3,8 @@
 Login flow:
   1. Frontend uses Google Identity Services to obtain an `id_token` JWT.
   2. Frontend POSTs `{ id_token }` to /api/auth/google.
-  3. Backend verifies the token, enforces openhouse.in domain, looks up the
-     user row by email, and issues an app JWT.
+  3. Backend verifies the token, enforces openhouse.in domain, looks the person up
+     (people.who) and issues an app JWT that carries only the email.
 """
 from __future__ import annotations
 
@@ -18,34 +18,43 @@ from google.oauth2 import id_token
 
 from .. import config
 from ..db import get_conn
+from ..services import access, people
 from ..services.activity import log as log_activity
 
 bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 
 
-def _issue_jwt(user_row: dict) -> str:
+def _issue_jwt(user: dict) -> str:
+    """The token says only who you are; role and scope are read from the database on every request (require_auth)."""
+    email = user["email"].lower()
     payload = {
-        "sub": user_row["id"],
-        "email": user_row["email"],
-        "name": user_row.get("name"),
-        "role": user_row["role"],
-        "cities": user_row["cities"] or [],
-        # Optional finer-grained RM scoping (see inventory._scope_clause).
-        "society": user_row.get("society") or [],
-        "micro_market": user_row.get("micro_market") or [],
+        "sub": email,
+        "email": email,
+        "name": user.get("name"),
         "exp": datetime.now(tz=timezone.utc) + timedelta(hours=config.JWT_EXPIRY_HOURS),
     }
     return jwt.encode(payload, config.JWT_SECRET, algorithm=config.JWT_ALGORITHM)
 
 
-def _public_user(user: dict) -> dict:
+def _user(person: dict) -> dict:
+    """g.user for a people.who result. id / cities = the Direct row's, kept for existing code and the frontend."""
+    d = person["direct"]
     return {
-        "id": user["id"],
-        "email": user["email"],
-        "name": user["name"],
-        "role": user["role"],
-        "cities": user["cities"] or [],
+        "id": d["id"] if d else None,
+        "email": person["email"],
+        "name": person["name"],
+        "role": "admin" if people.is_admin(person) else "member",
+        "cities": (d["cities"] or []) if d else [],
+        "person": person,
     }
+
+
+def _public_user(user: dict) -> dict:
+    """What the frontend gets: g.user without the raw person, plus the pages they may open (access.can)."""
+    return {**{k: v for k, v in user.items() if k != "person"}, "pages": access.pages(user["person"])}
+
+
+NO_ACCESS = "No Supply CRM access for this email. CP staff: ask an admin to add your email to the CP portal."
 
 
 @bp.post("/google")
@@ -70,39 +79,34 @@ def google_login():
     if not email.endswith("@" + config.ALLOWED_EMAIL_DOMAIN):
         return jsonify({"error": f"only @{config.ALLOWED_EMAIL_DOMAIN} accounts allowed"}), 403
 
+    # Anyone with an active row in any user table gets in; unknown emails are refused, not auto-provisioned.
+    person = people.who(email)
+    if not person:
+        return jsonify({"error": NO_ACCESS}), 403
+    user = _user(person)
+
     conn = get_conn()
     try:
         with conn, conn.cursor() as cur:
-            cur.execute(
-                "SELECT id, email, name, role, cities, society, micro_market, is_active FROM users WHERE email = %s",
-                (email,),
-            )
-            user = cur.fetchone()
-            # Admins only for now. Unknown emails are refused, not auto-provisioned:
-            # `users` is Direct's live table.
-            if not user or not user["is_active"] or user["role"] != "admin":
-                return jsonify({"error": "Supply CRM is open to Direct Inventory admins only"}), 403
-
             log_activity(
                 cur,
-                actor_user_id=user["id"],
+                actor_user_id=user["id"],  # NULL for someone with no Direct row
                 actor_email=email,
                 entity_type="auth",
-                entity_id=str(user["id"]),
+                entity_id=email,
                 action="login",
                 metadata={"ip": request.remote_addr, "ua": request.headers.get("User-Agent"), "app": "supplycrm"},
             )
-
-            token_str = _issue_jwt(user)
-            return jsonify({"token": token_str, "user": _public_user(user)})
     finally:
         conn.close()
+    return jsonify({"token": _issue_jwt(user), "user": _public_user(user)})
 
 
 def require_auth(*allowed_roles: str):
-    """Decorator: require a valid JWT and (optionally) one of allowed_roles.
+    """Decorator: require a valid JWT and (optionally) one of allowed_roles ("admin" = people.is_admin, else "member").
 
-    On success, sets `g.user = {id, email, role, cities, ...}`.
+    The person is read from the database on every request (people.who), so a deactivated or removed person is
+    refused at once. On success, sets `g.user = {id, email, name, role, cities, person}`.
     """
     def deco(fn):
         @wraps(fn)
@@ -118,15 +122,10 @@ def require_auth(*allowed_roles: str):
             except jwt.InvalidTokenError:
                 return jsonify({"error": "invalid token"}), 401
 
-            g.user = {
-                "id": payload["sub"],
-                "email": payload["email"],
-                "name": payload.get("name"),
-                "role": payload["role"],
-                "cities": payload.get("cities", []),
-                "society": payload.get("society", []),
-                "micro_market": payload.get("micro_market", []),
-            }
+            person = people.who(payload["email"])  # tokens from before Dec 2026 have sub = Direct id, but all carry email
+            if not person:
+                return jsonify({"error": "this account is no longer active"}), 401
+            g.user = _user(person)
             if allowed_roles and g.user["role"] not in allowed_roles:
                 return jsonify({"error": "forbidden"}), 403
             return fn(*args, **kwargs)
@@ -134,28 +133,32 @@ def require_auth(*allowed_roles: str):
     return deco
 
 
+def require_page(page: str):
+    """Decorator: a valid JWT (require_auth) and access.can(person, page), else 403."""
+    def deco(fn):
+        @wraps(fn)
+        def check(*args, **kwargs):
+            if not access.can(g.user["person"], page):
+                return jsonify({"error": "You don't have access to this page"}), 403
+            return fn(*args, **kwargs)
+        return require_auth()(check)
+    return deco
+
+
 @bp.post("/dev-login")
 def dev_login():
     """Local-dev bypass of Google sign-in. Off unless DEV_LOGIN_EMAIL is set, and only
-    for requests from this machine. Issues a normal JWT for that (active) user."""
+    for requests from this machine. Issues a normal JWT for that active person."""
     if not config.DEV_LOGIN_EMAIL or request.remote_addr not in ("127.0.0.1", "::1"):
         return jsonify({"error": "not found"}), 404
-    conn = get_conn()
-    try:
-        with conn, conn.cursor() as cur:
-            cur.execute(
-                "SELECT id, email, name, role, cities, society, micro_market, is_active FROM users WHERE email = %s",
-                (config.DEV_LOGIN_EMAIL,),
-            )
-            user = cur.fetchone()
-    finally:
-        conn.close()
-    if not user or not user["is_active"] or user["role"] != "admin":
-        return jsonify({"error": f"DEV_LOGIN_EMAIL {config.DEV_LOGIN_EMAIL} is not an active admin"}), 403
+    person = people.who(config.DEV_LOGIN_EMAIL)
+    if not person:
+        return jsonify({"error": f"DEV_LOGIN_EMAIL {config.DEV_LOGIN_EMAIL} is not an active person"}), 403
+    user = _user(person)
     return jsonify({"token": _issue_jwt(user), "user": _public_user(user)})
 
 
 @bp.get("/me")
 @require_auth()
 def me():
-    return jsonify({"user": g.user})
+    return jsonify({"user": _public_user(g.user)})

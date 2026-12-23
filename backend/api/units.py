@@ -1,22 +1,23 @@
 """Pipeline, Units and the Unit page. Read-only; the merge rules live in services/units.py.
 
-The merged list is rebuilt every UNITS_TTL_MINUTES per worker (~4s), in the background. A unit page's
-activity is read live.
+The merged list is rebuilt every UNITS_TTL_MINUTES per worker (~4s), in the background. Records Supply CRM itself
+wrote (supplycrm_changes) are re-read one by one on the next request of every worker. A unit page's activity is read live.
 """
 from __future__ import annotations
 
 import csv
 import io
+import threading
 import time
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 
-from flask import Blueprint, Response, jsonify, request
+from flask import Blueprint, Response, g, jsonify, request
 
 from .. import config
 from ..cached import Cached, in_background
-from ..services import decisions, matches, unit_detail, units as svc
-from .auth import require_auth
+from ..services import access, changes, decisions, matches, unit_detail, units as svc
+from .auth import require_auth, require_page
 
 bp = Blueprint("units", __name__, url_prefix="/api/units")
 
@@ -25,19 +26,38 @@ VERSION_CHECK_SECONDS = 15
 
 
 def _load() -> dict:
+    seen = changes.version() if changes.ready() else (0, 0)     # before the read: a write during it is re-read after
     raw = svc.fetch()
-    return {"raw": raw, **svc.assemble(raw)}
+    return {"raw": raw, **svc.assemble(raw), "change_version": seen}
 
 
 _flats = Cached(_load, config.UNITS_TTL_MINUTES)
 _checked = 0.0
+_patching = threading.Lock()
 
 
 def _apply_answers() -> None:
     """Merge again if a match-review answer was saved since, by any worker."""
     d = _flats.get()
     if decisions.version() != d["version"]:
-        _flats.replace(d, {"raw": d["raw"], **svc.assemble(d["raw"])})
+        _flats.replace(d, {"raw": d["raw"], **svc.assemble(d["raw"]), "change_version": d["change_version"]})
+
+
+def _apply_changes() -> None:
+    """Re-read the records written since this worker's copy (by any worker) and merge again. One cheap query when none."""
+    if not changes.ready():
+        return
+    new = changes.version()
+    if new == _flats.get()["change_version"]:
+        return
+    with _patching:
+        d = _flats.get()
+        if new == d["change_version"]:
+            return
+        raw = d["raw"]
+        for kind, ref in changes.since(d["change_version"][1]):
+            raw = svc.patch(raw, kind, ref, svc.fetch_one(kind, ref))
+        _flats.replace(d, {"raw": raw, **svc.assemble(raw), "change_version": new})
 
 
 def _data(fresh: bool = False, live_answers: bool = False) -> dict:
@@ -46,6 +66,7 @@ def _data(fresh: bool = False, live_answers: bool = False) -> dict:
     global _checked
     if fresh:
         _flats.refresh()
+    _apply_changes()
     d = _flats.get()
     if live_answers:
         _apply_answers()
@@ -54,6 +75,17 @@ def _data(fresh: bool = False, live_answers: bool = False) -> dict:
         _checked = time.time()
         in_background(_apply_answers)
     return d
+
+
+def _mine(d: dict | None = None) -> dict:
+    """_data() limited to the flats the signed-in person sees (access.sees), filtered per request from the shared cache.
+    Every list, count, box and export that serves flats starts here. An admin gets _data() itself."""
+    d = d or _data()
+    units = access.visible(g.user["person"], d["units"])
+    if units is d["units"]:
+        return d
+    ids = {id(u) for u in units}
+    return {**d, "units": units, "by_ref": {k: u for k, u in d["by_ref"].items() if id(u) in ids}}
 
 
 def _today() -> date:
@@ -154,19 +186,19 @@ def _check_args():
 
 
 @bp.get("/options")
-@require_auth("admin")
+@require_page("units")
 def options():
     """Choices for the filter modal."""
-    units = _data()["units"]
+    units = _mine()["units"]
     uniq = lambda f: sorted({u[f] for u in units if u[f]}, key=str.lower)
     return jsonify({"owners": uniq("owner"), "micro_markets": uniq("micro_market"), "societies": uniq("society"),
                     "sources": sorted({s for u in units for s in _source(u)})})
 
 
 @bp.get("")
-@require_auth("admin")
+@require_page("units")
 def list_units():
-    d, today = _data(), _today()
+    d, today = _mine(), _today()
     now = datetime.now(timezone.utc)
     rows = _sorted(_filter(d["units"], request.args))
     page = max(1, request.args.get("page", 1, type=int))
@@ -193,14 +225,14 @@ def _cell(v) -> str:
 
 
 @bp.get("/export.csv")
-@require_auth("admin")
+@require_page("units")
 def export():
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["ID", "Society", "Tower", "Unit", "City", "Micro market", "BHK", "Area sqft", "Sources", "CPs", "First CP", "Linked source", "Stage", "Detail",
                 "Days in stage", "POC", "Ask", "OH price", "Offer", "Follow-up", "Visit date"])
     now = datetime.now(timezone.utc)
-    for u in _sorted(_filter(_data()["units"], request.args)):
+    for u in _sorted(_filter(_mine()["units"], request.args)):
         w.writerow([_cell(v) for v in (
             u["id"], u["society"], u["tower"], u["unit"], u["city"], u["micro_market"], u["bhk"], u["area"], ", ".join(sorted(_source(u))),
             u["cp_count"], u["cp_code"], (u["linked"] or {}).get("ref"), u["stage"], u["detail"], _days(u, now), u["owner"], u["ask"], u["oh_price"], u["offer"],
@@ -209,17 +241,17 @@ def export():
 
 
 @bp.post("/refresh")
-@require_auth("admin")
+@require_auth("admin")          # a job control (full portal re-read), not a page: admins only
 def refresh():
     return jsonify({"as_of": _data(fresh=True)["as_of"]})
 
 
 @bp.get("/<ref>")
-@require_auth("admin")
+@require_page("units")
 def one(ref: str):
     """`ref` is any ID the flat is known by: OH-ID, CP submission ID or Forms UID."""
     d = _data()
-    u = d["by_ref"].get(ref.upper())
+    u = _mine(d)["by_ref"].get(ref.upper())
     if not u:
         return jsonify({"error": f"No flat found for {ref}"}), 404
     if "owner_phone" not in d:

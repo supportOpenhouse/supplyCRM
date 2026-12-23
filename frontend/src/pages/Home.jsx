@@ -5,6 +5,7 @@ import SlideTabs from '../components/SlideTabs.jsx';
 import SlideText from '../components/SlideText.jsx';
 import { fmtN } from '../components/analytics/ui.jsx';
 import CityStrip from '../components/units/CityStrip.jsx';
+import { canOpen, useAuth } from '../contexts/AuthContext.jsx';
 import { useFilters } from '../components/units/Toolbar.jsx';
 import { Stage, flatName } from '../components/units/bits.jsx';
 import { formatDateCompact } from '../utils/format.js';
@@ -29,6 +30,7 @@ const link = (page, filters, city) => {
 };
 
 function Today({ queues, city }) {
+  const { user } = useAuth();
   const [tab, setTab] = useState('visits_today');
   const [, when, who, page, filters] = QUEUES[tab];
   const { count, items } = queues[tab];
@@ -63,7 +65,7 @@ function Today({ queues, city }) {
           </table>
         </div>
       )}
-      {count > items.length && <Link className="btn-link hm-all" to={link(page, filters, city)}>See all {fmtN(count)}</Link>}
+      {count > items.length && canOpen(user, page.slice(1)) && <Link className="btn-link hm-all" to={link(page, filters, city)}>See all {fmtN(count)}</Link>}
     </div>
   );
 }

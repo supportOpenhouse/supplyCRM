@@ -120,3 +120,6 @@ export function useAuth() {
   if (!ctx) throw new Error('useAuth must be used inside AuthProvider');
   return ctx;
 }
+
+// The pages a person may open come from the server (`user.pages`, backend/services/access.py). Keys use '_' ('price_checks').
+export const canOpen = (user, page) => user.role === 'admin' || user.pages.includes(page);

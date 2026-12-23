@@ -44,12 +44,14 @@ services:
     rootDir: backend
     schedule: "*/10 * * * *"
     buildCommand: pip install -r requirements.txt
-    startCommand: cd .. && python -m backend.services.price_checks --save
+    startCommand: cd .. && python -m backend.jobs
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.7
       - key: PROPERTIES_DB_URL
         sync: false
+      - key: JOB_PRICE_CHECKS
+        value: "1"
       # Visits completed from this moment on get a check, e.g. 2026-12-16T09:00+05:30 (go-live minus 2 days). Unset = the job fails and saves nothing.
       - key: PRICE_CHECKS_FROM
         sync: false

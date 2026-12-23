@@ -9,8 +9,8 @@ from datetime import date, timedelta
 from flask import Blueprint, jsonify, request
 
 from ..services import visits as svc
-from .auth import require_auth
-from .units import PAGE_SIZE, _data, _today
+from .auth import require_page
+from .units import PAGE_SIZE, _mine, _today
 
 bp = Blueprint("visits", __name__, url_prefix="/api/visits")
 
@@ -32,12 +32,12 @@ def _bad_date(_e):
 def _visits(today: date) -> list[dict]:
     """Every visit matching the toolbar both views share: city and search."""
     terms, city = _arg("q").lower().split(), _arg("city")
-    return [v for v in svc.from_units(_data()["units"], today)
+    return [v for v in svc.from_units(_mine()["units"], today)
             if (not city or v["city"] == city) and all(t in v["hay"] or t in v["exec"].lower() for t in terms)]
 
 
 @bp.get("/summary")
-@require_auth("admin")
+@require_page("visits")
 def summary():
     """week = any day in the week (default: this week). by = 'booked' counts by booking day."""
     today = _today()
@@ -48,9 +48,9 @@ def summary():
 
 
 @bp.get("/options")
-@require_auth("admin")
+@require_page("visits")
 def options():
-    visits = svc.from_units(_data()["units"], _today())
+    visits = svc.from_units(_mine()["units"], _today())
     uniq = lambda f: sorted({v[f] for v in visits if v[f]}, key=str.lower)
     return jsonify({"execs": uniq("exec"), "owners": uniq("owner"), "micro_markets": uniq("micro_market"), "sources": uniq("channel")})
 
@@ -62,7 +62,7 @@ _SORTS = {
 
 
 @bp.get("")
-@require_auth("admin")
+@require_page("visits")
 def list_visits():
     """range: see svc.date_range (default this week), applied to the visit day, or the booking day when on = 'booked'.
     exec, owner, mm, source and status take several values separated by '|'."""

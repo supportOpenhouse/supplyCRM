@@ -17,7 +17,7 @@ from flask import Blueprint, g, jsonify, request
 from .. import config
 from ..services import price_checks as svc
 from ..services.units import phone10
-from .auth import require_auth
+from .auth import require_page
 from .units import PAGE_SIZE, _data
 
 bp = Blueprint("price_checks", __name__, url_prefix="/api/price-checks")
@@ -43,14 +43,18 @@ def _forbidden(e):
 
 
 def person(fn):
-    """A Supply CRM admin, or someone the Tracker's server vouches for with a signed ticket."""
-    admin = require_auth("admin")(fn)
+    """Someone signed in to Supply CRM (page price_checks), or someone the Tracker's server vouches for with a signed ticket.
+    Either way, what they may do with a check is _access: everything for an admin, else price_checks.access."""
+    @require_page("price_checks")
+    def signed_in(*args, **kwargs):
+        g.user["opened"] = None          # no ticket, so no flat the Tracker has opened for them
+        return fn(*args, **kwargs)
 
     @wraps(fn)
     def wrapper(*args, **kwargs):
         signed = request.headers.get("X-Supply-Ticket")
         if not signed:
-            return admin(*args, **kwargs)
+            return signed_in(*args, **kwargs)
         ticket = config.SUPPLY_CRM_KEY and svc.read_ticket(config.SUPPLY_CRM_KEY, signed, datetime.now(timezone.utc).timestamp())
         if not ticket:
             return jsonify({"error": "wrong key or expired ticket"}), 401
