@@ -1,8 +1,9 @@
 """Local throwaway Postgres (schema only, port 5433) for write tests. Start it with `bash backend/scripts/throwaway_db.sh`.
 
-use()    points backend.db's getters (get_conn, get_props_conn, get_props_write_conn, get_cp_conn) at scrm_direct /
+use()    points backend.db's getters (get_conn, get_props_conn, get_props_write_conn, get_cp_conn, get_cp_write_conn) at scrm_direct /
          scrm_props / scrm_cp, and re-points every already-imported backend.* module that did `from ..db import get_x`.
-         Also sets config.DATABASE_URL / PROPERTIES_DB_URL / CP_DB_URL. Raises unless every host is localhost / 127.0.0.1.
+         Also sets config.DATABASE_URL / PROPERTIES_DB_URL / CP_DB_URL / CP_WRITE_DB_URL, and blanks every outside service's
+         config (Meetings / TMD DBs, legacy sheet, TMD API, Gmail, Interakt, Cloudinary). Raises unless every host is localhost / 127.0.0.1.
 reset()  truncates every table in the three databases.
 seed(db, table, **cols) -> row dict (INSERT ... RETURNING *); one(db, sql, params) -> row dict or None.
 db is "direct" | "props" | "cp". Run the self-check: python -m backend.tests.throwaway
@@ -17,7 +18,7 @@ from psycopg2.extras import Json, RealDictCursor
 from backend import config, db
 
 LOCAL = {k: f"postgresql://postgres@localhost:5433/scrm_{k}" for k in ("direct", "props", "cp")}
-_ORIGINAL = {n: getattr(db, n) for n in ("get_conn", "get_props_conn", "get_props_write_conn", "get_cp_conn", "get_meetings_conn", "get_tmd_conn")}
+_ORIGINAL = {n: getattr(db, n) for n in ("get_conn", "get_props_conn", "get_props_write_conn", "get_cp_conn", "get_cp_write_conn", "get_meetings_conn", "get_tmd_conn")}
 _urls = dict(LOCAL)
 
 
@@ -42,11 +43,16 @@ def use(**urls):
             raise RuntimeError(f"throwaway refuses {key}: host is not localhost")
     _urls.update(new)
     config.DATABASE_URL, config.PROPERTIES_DB_URL, config.CP_DB_URL = _urls["direct"], _urls["props"], _urls["cp"]
+    config.CP_WRITE_DB_URL = _urls["cp"]
     config.MEETINGS_DATABASE_URL = config.TMD_DATABASE_URL = ""
+    # no test reaches a real service: a test that needs one of these sets its own (fake) value after use()
+    config.LEGACY_SHEET_URL = config.TMD_API_URL = config.TMD_SUPPLY_KEY = config.GOOGLE_SERVICE_ACCOUNT_JSON = config.INTERAKT_API_KEY = ""
+    config.CLOUDINARY_CLOUD_NAME = config.CLOUDINARY_UPLOAD_PRESET = ""
     fakes = {"get_conn": lambda: _connect("direct"),
              "get_props_conn": lambda: _connect("props", readonly=True),
              "get_props_write_conn": lambda: _connect("props"),
              "get_cp_conn": lambda: _connect("cp", readonly=True),
+             "get_cp_write_conn": lambda: _connect("cp"),
              "get_meetings_conn": _no_external("get_meetings_conn"),
              "get_tmd_conn": _no_external("get_tmd_conn")}
     for name, fake in fakes.items():
@@ -94,6 +100,13 @@ def test_throwaway_guard():
     else:
         raise AssertionError("use() accepted a non-localhost URL")
     assert db.get_props_conn is _ORIGINAL["get_props_conn"], "guard must refuse before patching"
+    try:
+        use(cp="postgresql://u:p@ep-prod.neon.tech/neondb")
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("use() accepted a non-localhost CP URL")
+    assert db.get_cp_write_conn is _ORIGINAL["get_cp_write_conn"], "guard must refuse before patching the CP writer"
 
 
 def test_use_and_reset():

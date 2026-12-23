@@ -17,11 +17,25 @@ services:
         sync: false
       - key: CP_DB_URL
         sync: false
+      - key: CP_WRITE_DB_URL   # read/write CP DB: status mirror into submissions + submission_events
+        sync: false
       - key: PROPERTIES_DB_URL
         sync: false
       - key: MEETINGS_DATABASE_URL
         sync: false
       - key: TMD_DATABASE_URL
+        sync: false
+      - key: CLOUDINARY_CLOUD_NAME   # note attachments (same as the Tracker's)
+        sync: false
+      - key: CLOUDINARY_UPLOAD_PRESET
+        sync: false
+      - key: GOOGLE_SERVICE_ACCOUNT_JSON   # Mails box (same as the Tracker's)
+        sync: false
+      - key: TMD_API_URL   # Seller App box: TMD's API and the Tracker's TMD_SUPPLY_KEY
+        sync: false
+      - key: TMD_SUPPLY_KEY
+        sync: false
+      - key: LEGACY_SHEET_URL   # the old sheet's LEGACY-* flats (same as the Tracker's)
         sync: false
       - key: GOOGLE_OAUTH_CLIENT_ID
         sync: false
@@ -54,4 +68,26 @@ services:
         value: "1"
       # Visits completed from this moment on get a check, e.g. 2026-12-16T09:00+05:30 (go-live minus 2 days). Unset = the job fails and saves nothing.
       - key: PRICE_CHECKS_FROM
+        sync: false
+  - type: cron
+    name: supply-crm-reminders   # WhatsApp follow-up reminders to POCs: 10:00 IST morning, 18:00 IST evening (the Tracker's two crons)
+    env: python
+    region: singapore
+    plan: starter
+    rootDir: backend
+    schedule: "30 4,12 * * *"
+    buildCommand: pip install -r requirements.txt
+    startCommand: cd .. && python -m backend.jobs reminders
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: JOB_REMINDERS   # set in the dashboard: "1" only after the Tracker's crons are removed (swap step 2.4); unset = off. Not a fixed value here, or a blueprint sync turns it off again
+        sync: false
+      - key: SEND_WHATSAPP   # "1" = real messages; anything else = dry run, nothing sent or logged
+        sync: false
+      - key: INTERAKT_API_KEY
+        sync: false
+      - key: PROPERTIES_DB_URL
+        sync: false
+      - key: TEST_WHATSAPP_TO   # where test flats' (OHGC1001, OHGD1818) reminders go; unset = not sent
         sync: false

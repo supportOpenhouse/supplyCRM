@@ -20,6 +20,7 @@ const Partners = lazy(() => import('./pages/Partners.jsx'));
 const PartnerPage = lazy(() => import('./pages/PartnerPage.jsx'));
 const UnitPage = lazy(() => import('./pages/UnitPage.jsx'));
 const Logs = lazy(() => import('./pages/Logs.jsx'));
+const Team = lazy(() => import('./pages/Team.jsx'));
 const Profile = lazy(() => import('./pages/Profile.jsx'));
 
 function RequireAuth({ children, page }) {
@@ -53,6 +54,7 @@ export default function App() {
             <Route path="/partners" element={<RequireAuth page="partners"><Partners /></RequireAuth>} />
             <Route path="/partners/:code" element={<RequireAuth page="partners"><PartnerPage /></RequireAuth>} />
             <Route path="/logs" element={<RequireAuth page="logs"><Logs /></RequireAuth>} />
+            <Route path="/team" element={<RequireAuth page="team"><Team /></RequireAuth>} />
             <Route path="/profile" element={<Profile />} />
           </Route>
           <Route path="*" element={<Navigate to="/home" replace />} />

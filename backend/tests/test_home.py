@@ -28,6 +28,18 @@ def test():
     assert [x["id"] for x in q["visits_today"]["items"]] == ["a"] and [x["id"] for x in q["visits_overdue"]["items"]] == ["d", "c"] and q["tokens"]["count"] == 0
 
 
+def test_priority_attention():
+    from backend.api.home import ATTENTION
+    from backend.api.units import _filter
+    page, filters = ATTENTION["priority"]
+    flat = lambda ref, **kw: {**FLAT, "id": ref, "state": "open", "stage": "Negotiation", "follow_up": None, "owner": "R", "hay": "", "ask": None, "oh_price": None,
+                              "ask_conflict": False, "micro_market": None, "tier": None, "bhk": "3", "stage_at": None, "starred": False, "priority_request": False, **kw}
+    units = [flat("a", priority_request=True), flat("b"), flat("c", priority_request=True, state="lost")]
+    # Home counts with the filter its link opens: same list, same number (the lost flat is in neither)
+    assert page == "units" and filters == {"priority_request": "1"} and [u["id"] for u in _filter(units, filters)] == ["a"]
+
+
 if __name__ == "__main__":
     test()
+    test_priority_attention()
     print("ok")

@@ -94,7 +94,7 @@ def forms(**kw):
     base = dict.fromkeys(("uid lead_id source city society tower unit_no configuration area_sqft floor demand_price offer_price guaranteed_sale_price contact_no owner_broker_name "
                           "assigned_by field_exec schedule_date schedule_time followup_dates created_at schedule_submitted_at visit_submitted_at token_submitted_at "
                           "token_deal_submitted_at ama_submitted_at pending_request_submitted_at cp_bill_submitted_at final_submitted_at listing_submitted_at status_override "
-                          "status_override_at is_dead is_token_refunded poc_comments_at token_approval visit_date_history cancel_reason token_request_email_sent ama_date "
+                          "status_override_at is_dead is_token_refunded poc_comments_at is_high_priority direct_demand_priority pricing_comments pricing_comments_at supply_dash_brokerage property_score price_score token_approval visit_date_history cancel_reason token_request_email_sent ama_date "
                           "ama_uploaded visit_first token_mailed").split())
     return {**base, "uid": "F1", "schedule_submitted_at": NOW, **kw}
 
@@ -120,9 +120,31 @@ def test_forms_dates():
     assert r["done_at"] == r["token_at"] == early and r["signed_at"].date() == date(2026, 11, 2)            # re-submitting moves nothing
     r = u.from_forms(forms(token_submitted_at=late, ama_date=date(2026, 11, 2)))
     assert r["token_at"] is None and r["signed_at"] is None                                                 # mail not sent; no signed copy
+    r = u.from_forms(forms(is_high_priority=True, pricing_comments="c", offer_price="95", supply_dash_brokerage="1%", property_score="7", price_score="8"))
+    assert (r["is_high_priority"], r["pricing_comments"], r["offer_price"], r["supply_dash_brokerage"], r["property_score"], r["price_score"]) == (True, "c", "95", "1%", "7", "8")
     follow = {"visit_submitted_at": NOW, "followup_dates": [{"date": "2026-12-10"}]}
     assert u.from_forms(forms(**follow))["follow_up"] == date(2026, 12, 10) == u.from_forms(forms(**follow, poc_comments_at=datetime(2026, 12, 9, 9)))["follow_up"]
     assert u.from_forms(forms(**follow, poc_comments_at=datetime(2026, 12, 10, 1)))["follow_up"] is None
+
+
+def test_list_filters():
+    from backend.api.units import _filter
+    today = date.today()
+    mk = lambda ref, tower, **kw: {**one(rec("F", ref, "Negotiation", tower=tower, **kw)), "hay": ""}
+    star, ask, due, cleared, plain = (mk("F1", "A", is_high_priority=True), mk("F2", "B", direct_demand_priority=True),
+                                      mk("F3", "C", follow_up=today), mk("F4", "D", follow_up=None), mk("F5", "E"))
+    flats = [star, ask, due, cleared, plain]
+    ids = lambda args: [f["id"] for f in _filter(flats, args)]
+    assert ids({"starred": "1"}) == ["F1"] and ids({"priority_request": "1"}) == ["F2"] and ids({"pending_followup": "1"}) == ["F3"]
+    assert len(ids({})) == 5 and ids({"starred": "1", "priority_request": "1"}) == []
+    # a follow-up in the future is not pending; counts (boxes ignore the stage filter) leave out flats the new filters drop
+    flats.append(mk("F6", "F", follow_up=today + timedelta(days=1)))
+    assert ids({"pending_followup": "1"}) == ["F3"] and len(_filter(flats, {"starred": "1"}, skip=("stage",))) == 1
+    flats.append(mk("F7", "G", follow_up=today - timedelta(days=3)))
+    assert ids({"pending_followup": "1"}) == ["F3", "F7"]
+    # the same record fields come from Forms rows (legacy rows carry no priority flag)
+    assert u.from_forms(forms(direct_demand_priority=True))["direct_demand_priority"] is True and u.from_forms(forms())["direct_demand_priority"] is False
+    assert star["starred"] and not star["priority_request"] and ask["priority_request"]
 
 
 def test_patch_one():
@@ -147,17 +169,17 @@ def test_fetch_one():
     throwaway.use(); throwaway.reset()
     for uid in ("F7", "F8"):
         throwaway.seed("props", "properties", uid=uid, city="Noida", society_name="Ace", tower_no="A", unit_no=uid)
-    got = u.fetch_one("F", "F7")
+    got = u.fetch_one("F", "F7", {})
     assert [(r["kind"], r["ref"], r["unit"]) for r in got] == [("F", "F7", "F7")], got
     for oh in ("OH1", "OH2"):
         throwaway.seed("direct", "inventory", oh_id=oh, city="Noida", listing_link=oh, society="Ace", tower="B", unit_no=oh)
-    assert [r["ref"] for r in u.fetch_one("D", "OH2")] == ["OH2"]
+    assert [r["ref"] for r in u.fetch_one("D", "OH2", {})] == ["OH2"]
     cp = throwaway.seed("cp", "channel_partners", cp_code="CP1", name="P", phone="9999999999")
     a = throwaway.seed("cp", "submissions", cp_id=cp["id"], society_name="Ace", public_id="CP-1")
     b = throwaway.seed("cp", "submissions", cp_id=cp["id"], society_name="Ace")
-    assert [r["ref"] for r in u.fetch_one("C", "CP-1")] == ["CP-1"]
-    assert [r["sub_id"] for r in u.fetch_one("C", f"S{b['id']}")] == [b["id"]] and not u.fetch_one("C", f"S{a['id']}")
-    assert u.fetch_one("F", "nope") == []
+    assert [r["ref"] for r in u.fetch_one("C", "CP-1", {})] == ["CP-1"]
+    assert [r["sub_id"] for r in u.fetch_one("C", f"S{b['id']}", {})] == [b["id"]] and not u.fetch_one("C", f"S{a['id']}", {})
+    assert u.fetch_one("F", "nope", {}) == []
     throwaway.reset()
 
 
@@ -168,7 +190,7 @@ def test_late_change_is_reread():
     throwaway.use(); throwaway.reset()
     api_units._flats.refresh()
     real, asked = u.fetch_one, []
-    u.fetch_one = lambda kind, ref: asked.append(ref) or []
+    u.fetch_one = lambda kind, ref, raw: asked.append(ref) or []
     try:
         throwaway.seed("direct", "supplycrm_changes", id=6, kind="F", ref="X6")
         api_units._data()
@@ -185,6 +207,6 @@ def test_late_change_is_reread():
 
 
 if __name__ == "__main__":
-    for f in (test_normalising, test_test_records_are_dropped, test_tracker_status, test_forms_dates, test_grouping, test_stage_rules, test_linked_source, test_prices_and_flags, test_patch_one, test_fetch_one, test_late_change_is_reread):
+    for f in (test_normalising, test_test_records_are_dropped, test_tracker_status, test_forms_dates, test_list_filters, test_grouping, test_stage_rules, test_linked_source, test_prices_and_flags, test_patch_one, test_fetch_one, test_late_change_is_reread):
         f()
     print("ok")

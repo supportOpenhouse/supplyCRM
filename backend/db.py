@@ -165,6 +165,14 @@ def get_props_write_conn():
     return _checkout(config.PROPERTIES_DB_URL, maxconn=3, name="write")
 
 
+def get_cp_write_conn():
+    """READ/WRITE CP Inventory Portal DB (own small pool, on CP_WRITE_DB_URL). ONLY for the status mirror into
+    `submissions` + `submission_events` (writes.update("cp", ...))."""
+    if not config.CP_WRITE_DB_URL:
+        raise RuntimeError("CP_WRITE_DB_URL is not set")
+    return _checkout(config.CP_WRITE_DB_URL, maxconn=2, name="cpwrite")
+
+
 def get_cp_conn():
     """READ-ONLY CP Inventory Portal DB (pooled). Never write."""
     if not config.CP_DB_URL:

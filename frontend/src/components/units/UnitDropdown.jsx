@@ -6,6 +6,9 @@ import PageState from '../PageState.jsx';
 import SlideTabs from '../SlideTabs.jsx';
 import SlideText from '../SlideText.jsx';
 import { Stage, flatName } from './bits.jsx';
+import FollowUp from './FollowUp.jsx';
+import { StatusField } from './FieldEdits.jsx';
+import Notes from './Notes.jsx';
 
 const IST = { timeZone: 'Asia/Kolkata' };
 const dayOf = (iso) => new Date(iso).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', ...IST });
@@ -150,7 +153,7 @@ function Visit({ u }) {
 }
 
 // What drops down under a flat in the list: everything about the lead, read-only. The unit page has the rest.
-export default function UnitDropdown({ id }) {
+export default function UnitDropdown({ id, onChange }) {
   const { data: u, error } = useGet(`/api/units/${encodeURIComponent(id)}`, true);
   const [tab, setTab] = useState('timeline');
   if (!u || error) return <PageState error={error} label="Loading the lead" />;
@@ -163,6 +166,8 @@ export default function UnitDropdown({ id }) {
     <div className="ud">
       <div className="ud-head">
         <Pills label="Lead sections" items={TABS} value={tab} onPick={setTab} />
+        <StatusField id={u.id} onChange={onChange} />
+        <label className="muted">Follow-up <FollowUp id={u.id} onChange={onChange} /></label>
         <Link className="btn-link" to={`/units/${u.id}`}>Open full page</Link>
       </div>
       {tab === 'timeline' && <Timeline u={u} />}
@@ -171,7 +176,7 @@ export default function UnitDropdown({ id }) {
       {tab === 'calls' && <Calls u={u} />}
       {tab === 'society' && <Society u={u} />}
       {tab === 'visit' && <Visit u={u} />}
-      {tab === 'notes' && <Timeline u={u} only="note" />}
+      {tab === 'notes' && <Notes id={u.id} onChange={onChange} />}
     </div>
   );
 }

@@ -2231,3 +2231,18 @@ button.cpm-item { width: 100%; text-align: left; font: inherit; color: inherit; 
 .ud-remarks { margin: 0 0 12px; white-space: pre-line; }
 .ud-links { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 @media (max-width: 768px) { .ud { max-width: calc(100vw - 64px); } .ud-event { grid-template-columns: 66px minmax(0, 1fr); } .ud-event > :last-child { text-align: left; } }
+
+/* Notes thread (components/units/Notes.jsx) */
+.ud-note { padding: 8px 0; font-size: 13px; border-bottom: 1px solid var(--hairline); }
+.ud-note textarea { width: 100%; margin: 6px 0; }
+.ud-note .ud-remarks { margin: 2px 0 6px; overflow-wrap: anywhere; }
+.ud-note img { display: block; max-width: 240px; border-radius: var(--r-sm); }
+.ud-add { border-bottom: 0; margin-top: 8px; }
+.ud-add label { display: block; margin-bottom: 4px; font-weight: 600; }
+.ud-add textarea { width: 100%; }
+
+/* Team page */
+.tm-add { display: flex; gap: 8px; margin-top: 14px; }
+
+/* Mails box (components/units/Boxes.jsx) */
+.bx-mail-body { white-space: pre-wrap; overflow-wrap: anywhere; }

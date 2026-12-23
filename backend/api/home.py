@@ -19,6 +19,7 @@ ATTENTION = {
     "future": ("units", {"stage": FUTURE, "var_max": "0"}),
     "conflict": ("pipeline", {"conflict": "1"}),
     "partial": ("units", {"only": "partial"}),
+    "priority": ("units", {"priority_request": "1"}),
 }
 
 

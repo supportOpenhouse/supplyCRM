@@ -8,7 +8,7 @@ import { isFestive } from '../utils/festive.js';
 import { IconHome, IconPipeline, IconVisit, IconQualified, IconToken, IconUsers, IconTicketTag, IconTasks, IconMoney, IconReport, IconSun, IconMoon, IconMenu, IconLogout, IconChevron, IconPhone, IconLogs } from './icons.jsx';
 
 // Modules ported from Direct / CP portals get a nav entry + TITLES key here.
-const TITLES = { home: 'Home', pipeline: 'Pipeline', units: 'Units', visits: 'Visits', 'price-checks': 'Price checks', 'match-review': 'Match review', approvals: 'Approvals', payouts: 'CP payouts', partners: 'Channel partners', performance: 'Performance', analytics: 'Analytics', logs: 'Logs', profile: 'My Profile' };
+const TITLES = { home: 'Home', pipeline: 'Pipeline', units: 'Units', visits: 'Visits', 'price-checks': 'Price checks', 'match-review': 'Match review', approvals: 'Approvals', payouts: 'CP payouts', partners: 'Channel partners', performance: 'Performance', analytics: 'Analytics', logs: 'Logs', team: 'Team', profile: 'My Profile' };
 
 function initials(name, email) {
   const s = (name || (email || '').split('@')[0] || '').trim();
@@ -95,6 +95,7 @@ export default function Layout() {
             { to: '/partners', page: 'partners', label: 'Channel partners', Icon: IconUsers },
             { to: '/analytics', page: 'analytics', label: 'Analytics', Icon: IconReport },
             { to: '/logs', page: 'logs', label: 'Logs', Icon: IconLogs },
+            { to: '/team', page: 'team', label: 'Team', Icon: IconUsers },
           ])}
         </nav>
 

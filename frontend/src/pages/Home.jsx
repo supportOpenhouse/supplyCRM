@@ -20,7 +20,7 @@ const QUEUES = {
 };
 const ATTENTION = {
   follow_ups: 'Follow-ups overdue', negotiation: 'In negotiation 30+ days', unallocated: 'Open flats with no POC',
-  future: 'Future prospects at or below OH price', conflict: 'Asks differ between sources', partial: 'Tower or unit missing',
+  future: 'Future prospects at or below OH price', conflict: 'Asks differ between sources', partial: 'Tower or unit missing', priority: 'Priority requests',
   sent_back: 'Tokens sent back', matches: 'Possible duplicates to review',
 };
 

@@ -13,5 +13,8 @@ export const UNIT_FILTERS = {
     { type: 'range', keys: ['price_min', 'price_max'], label: 'Asking price (₹)' },
     { type: 'range', keys: ['var_min', 'var_max'], label: 'Ask vs OH price (%)' },
     { type: 'pills', key: 'conflict', label: 'Asks', options: [['1', 'Asks differ between sources']] },
+    { type: 'pills', key: 'starred', label: 'Starred', options: [['1', 'Starred only']] },
+    { type: 'pills', key: 'pending_followup', label: 'Follow-up', options: [['1', 'Follow-up pending']] },
+    { type: 'pills', key: 'priority_request', label: 'Priority', options: [['1', 'Priority requests']] },
   ],
 };

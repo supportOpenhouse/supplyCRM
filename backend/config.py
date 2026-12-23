@@ -19,6 +19,7 @@ load_dotenv()
 DATABASE_URL          = os.environ.get("DATABASE_URL", "")
 PROPERTIES_DB_URL     = os.environ.get("PROPERTIES_DB_URL", "")
 CP_DB_URL             = os.environ.get("CP_DB_URL", "")
+CP_WRITE_DB_URL       = os.environ.get("CP_WRITE_DB_URL", "")         # CP portal DB, read/write (submissions + submission_events only)
 MEETINGS_DATABASE_URL = os.environ.get("MEETINGS_DATABASE_URL", "")   # phone calls to partners
 TMD_DATABASE_URL      = os.environ.get("TMD_DATABASE_URL", "")        # Transaction Management: CP payments
 
@@ -44,6 +45,18 @@ PRICE_CHECKS_FROM     = os.environ.get("PRICE_CHECKS_FROM", "").strip()
 # Shared with the Supply Closure Tracker, same name and value there: it reads price check statuses with it and signs the
 # tickets that open the popup (docs/supply-tracker-price-check.md). Empty = both are off.
 SUPPLY_CRM_KEY        = os.environ.get("SUPPLY_CRM_KEY", "").strip()
+
+# The Tracker's old Google Sheet flats (LEGACY-* rows): a JSON array, the same URL as the Tracker's. Empty = no legacy rows.
+LEGACY_SHEET_URL      = os.environ.get("LEGACY_SHEET_URL", "").strip()
+CLOUDINARY_CLOUD_NAME   = os.environ.get("CLOUDINARY_CLOUD_NAME", "").strip()     # note attachments (browser uploads straight to it)
+CLOUDINARY_UPLOAD_PRESET = os.environ.get("CLOUDINARY_UPLOAD_PRESET", "").strip()
+
+# The Mails box: the Tracker's Google service account (domain-wide delegation, gmail.readonly), same JSON as the Tracker's.
+GOOGLE_SERVICE_ACCOUNT_JSON = os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON", "").strip()
+# The Seller App box: TMD's supply API (no trailing /api) and the Tracker's key (= TMD's SUPPLY_TRACKER_KEY). Either empty = the box is off.
+TMD_API_URL           = os.environ.get("TMD_API_URL", "").strip()
+TMD_SUPPLY_KEY        = os.environ.get("TMD_SUPPLY_KEY", "")      # as is: it is an HMAC key
+INTERAKT_API_KEY      = os.environ.get("INTERAKT_API_KEY", "")    # WhatsApp reminders (services/reminders.py), as the Tracker's
 
 # CORS
 FRONTEND_ORIGIN       = os.environ.get("FRONTEND_ORIGIN", "http://localhost:5174")

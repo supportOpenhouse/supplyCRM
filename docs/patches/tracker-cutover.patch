@@ -1,0 +1,164 @@
+diff --git a/supply-dashboard/api/_moved.js b/supply-dashboard/api/_moved.js
+new file mode 100644
+index 0000000..07a00f6
+--- /dev/null
++++ b/supply-dashboard/api/_moved.js
+@@ -0,0 +1,9 @@
++// Swap day: with EDITS_MOVED=1 every edit endpoint refuses, because the edits now live in Supply CRM.
++// Returns true when it has answered, so the caller can `return`.
++function editsMoved(res) {
++  if (process.env.EDITS_MOVED !== "1") return false;
++  res.status(403).json({ error: "This moved to Supply CRM" });
++  return true;
++}
++
++module.exports = { editsMoved };
+diff --git a/supply-dashboard/api/admin/edit-property.js b/supply-dashboard/api/admin/edit-property.js
+index 639c536..8feb879 100644
+--- a/supply-dashboard/api/admin/edit-property.js
++++ b/supply-dashboard/api/admin/edit-property.js
+@@ -1,5 +1,6 @@
+ const { getDB } = require("../_db");
+ const { requireAdmin } = require("../_auth");
++const { editsMoved } = require("../_moved");
+ 
+ const EDITABLE_FIELDS = [
+   "society_name", "locality", "tower_no", "unit_no", "configuration",
+@@ -15,6 +16,7 @@ const EDITABLE_FIELDS = [
+ module.exports = async function handler(req, res) {
+   if (req.method === "OPTIONS") return res.status(200).end();
+   if (req.method !== "PATCH") return res.status(405).json({ error: "Method not allowed" });
++  if (editsMoved(res)) return;
+ 
+   const admin = await requireAdmin(req, res);
+   if (!admin) return;
+diff --git a/supply-dashboard/api/admin/sync-submissions.js b/supply-dashboard/api/admin/sync-submissions.js
+index 8279a63..03a01f1 100644
+--- a/supply-dashboard/api/admin/sync-submissions.js
++++ b/supply-dashboard/api/admin/sync-submissions.js
+@@ -1,4 +1,5 @@
+ const { requireAdmin } = require("../_auth");
++const { editsMoved } = require("../_moved");
+ const { syncAll } = require("../_submissions-sync");
+ 
+ // Admin-only bulk sync from cp_inventory_status → external submissions DB.
+@@ -9,6 +10,7 @@ module.exports = async function handler(req, res) {
+   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+   if (req.method === "OPTIONS") return res.status(200).end();
+   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
++  if (editsMoved(res)) return;
+ 
+   const admin = await requireAdmin(req, res);
+   if (!admin) return;
+diff --git a/supply-dashboard/api/admin/team.js b/supply-dashboard/api/admin/team.js
+index 6e7f812..2e829dd 100644
+--- a/supply-dashboard/api/admin/team.js
++++ b/supply-dashboard/api/admin/team.js
+@@ -1,4 +1,5 @@
+ const { getDB } = require("../_db");
++const { editsMoved } = require("../_moved");
+ const { requireAuth } = require("../_auth");
+ 
+ // managed_team may come back as a native array (jsonb/text[] pre-parsed by the
+@@ -21,6 +22,7 @@ module.exports = async function handler(req, res) {
+   res.setHeader("Access-Control-Allow-Methods", "GET, PATCH, OPTIONS");
+   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+   if (req.method === "OPTIONS") return res.status(200).end();
++  if (req.method === "PATCH" && editsMoved(res)) return;
+ 
+   const user = await requireAuth(req, res);
+   if (!user) return;
+diff --git a/supply-dashboard/api/bulk-followup.js b/supply-dashboard/api/bulk-followup.js
+index 34b7a44..02e328a 100644
+--- a/supply-dashboard/api/bulk-followup.js
++++ b/supply-dashboard/api/bulk-followup.js
+@@ -1,4 +1,5 @@
+ const { getDB } = require("./_db");
++const { editsMoved } = require("./_moved");
+ const { requireAdmin } = require("./_auth");
+ 
+ // Bulk followup date setter (admin-only). The client chunks the filtered uid
+@@ -14,6 +15,7 @@ function getIST() {
+ module.exports = async function handler(req, res) {
+   if (req.method === "OPTIONS") return res.status(200).end();
+   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
++  if (editsMoved(res)) return;
+ 
+   const user = await requireAdmin(req, res);
+   if (!user) return;
+diff --git a/supply-dashboard/api/notes.js b/supply-dashboard/api/notes.js
+index ab283e3..df32783 100644
+--- a/supply-dashboard/api/notes.js
++++ b/supply-dashboard/api/notes.js
+@@ -1,4 +1,5 @@
+ const { getDB } = require("./_db");
++const { editsMoved } = require("./_moved");
+ const { requireAuth } = require("./_auth");
+ 
+ // One notes thread per lead (property_notes). There is no autosave: a note is
+@@ -24,6 +25,7 @@ function getIST() {
+ }
+ 
+ module.exports = async function handler(req, res) {
++  if ((req.method === "POST" || req.method === "PATCH") && editsMoved(res)) return;
+   const user = await requireAuth(req, res);
+   if (!user) return;
+   const sql = getDB();
+diff --git a/supply-dashboard/api/seller-app.js b/supply-dashboard/api/seller-app.js
+index e865d2d..2fbf707 100644
+--- a/supply-dashboard/api/seller-app.js
++++ b/supply-dashboard/api/seller-app.js
+@@ -1,4 +1,5 @@
+ const { getDB } = require("./_db");
++const { editsMoved } = require("./_moved");
+ const { requireAuth } = require("./_auth");
+ const { whoIs, canSeeProperty } = require("./_people");
+ const { tmdConfig, UPLOAD_SLOTS, PAPER_LABELS, TICKET_MINUTES, uploadTicket, verifyReceipt } = require("./_tmd");
+@@ -26,6 +27,7 @@ function getIST() {
+ }
+ 
+ module.exports = async function handler(req, res) {
++  if (req.method === "POST" && editsMoved(res)) return;
+   const user = await requireAuth(req, res);
+   if (!user) return;
+   if (req.method !== "GET" && req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
+diff --git a/supply-dashboard/api/update.js b/supply-dashboard/api/update.js
+index 584e3ee..74357d4 100644
+--- a/supply-dashboard/api/update.js
++++ b/supply-dashboard/api/update.js
+@@ -1,4 +1,5 @@
+ const { getDB } = require("./_db");
++const { editsMoved } = require("./_moved");
+ const { requireAuth } = require("./_auth");
+ const { syncOne: syncSubmissionsOne } = require("./_submissions-sync");
+ 
+@@ -49,6 +50,7 @@ function logActivity(sql, { uid, action, category, actor_email, actor_name, deta
+ module.exports = async function handler(req, res) {
+   if (req.method === "OPTIONS") return res.status(200).end();
+   if (req.method !== "PATCH") return res.status(405).json({ error: "Method not allowed" });
++  if (editsMoved(res)) return;
+ 
+   const user = await requireAuth(req, res);
+   if (!user) return;
+diff --git a/supply-dashboard/vercel.json b/supply-dashboard/vercel.json
+index 8314b8d..8ded65f 100644
+--- a/supply-dashboard/vercel.json
++++ b/supply-dashboard/vercel.json
+@@ -3,15 +3,5 @@
+     { "source": "/api/(.*)", "destination": "/api/$1" },
+     { "source": "/login.html", "destination": "/public/login.html" },
+     { "source": "/(.*)", "destination": "/public/$1" }
+-  ],
+-  "crons": [
+-    {
+-      "path": "/api/cron/whatsapp-followups?type=morning",
+-      "schedule": "30 4 * * *"
+-    },
+-    {
+-      "path": "/api/cron/whatsapp-followups?type=evening",
+-      "schedule": "30 12 * * *"
+-    }
+   ]
+-}
+\ No newline at end of file
++}

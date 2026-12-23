@@ -1,0 +1,33 @@
+diff --git a/backend/routes/submissions.py b/backend/routes/submissions.py
+index 316f50a..d7ddb0a 100644
+--- a/backend/routes/submissions.py
++++ b/backend/routes/submissions.py
+@@ -17,6 +17,8 @@ from utils import to_int, to_str
+ bp = Blueprint("submissions", __name__, url_prefix="/api")
+ 
+ VALID_STAGES = ["Unapproved", "Submitted", "Visit Requested", "Offer", "Closure", "Visit Scheduled", "Visit Completed", "Price Rejected", "Rejected"]
++# Stages after "Visit Requested" in the board order (admin.py also has "Visit Cancelled" after them).
++_PAST_VISIT_REQUESTED = ("Offer", "Closure", "Visit Scheduled", "Visit Completed", "Visit Cancelled")
+ 
+ 
+ @bp.get("/submissions/stats")
+@@ -799,7 +801,7 @@ def _lock_own_submission(cur, sid):
+     """Lock + fetch a submission, asserting the caller is its CP.
+     Returns (row, None) on success or (None, (json_body, status))."""
+     cur.execute(
+-        "SELECT id, public_id, cp_id, city, status, photos, videos "
++        "SELECT id, public_id, cp_id, city, status, forms_uid, photos, videos "
+         "FROM submissions WHERE id = %s FOR UPDATE",
+         (sid,),
+     )
+@@ -1001,6 +1003,10 @@ def book_visit(sid: int):
+             # Mirrors the guard on share_media.
+             if row["status"] in ("Rejected", "Price Rejected"):
+                 return jsonify({"error": "Can't book a visit on a rejected listing"}), 409
++            # Supply CRM owns a flat linked to Forms once it is past Visit Requested:
++            # a CP booking would drag the status back (D8).
++            if row["forms_uid"] and row["status"] in _PAST_VISIT_REQUESTED:
++                return jsonify({"error": "This flat is already being handled by Openhouse, so a new visit can't be booked here. Please contact your Openhouse RM."}), 409
+ 
+             # If an rm_id was supplied, validate it's active and in the
+             # submission's city. Savepoint so a missing rms table doesn't abort.

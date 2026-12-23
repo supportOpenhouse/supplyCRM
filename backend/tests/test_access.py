@@ -105,7 +105,7 @@ def test_admin_sees_all_and_pages():
         assert access.can(mgr, "performance") and not access.can(mgr, "payouts") and not access.can(mgr, "logs"), mgr
     assert not access.can(rm, "performance")
     assert set(access.PAGES) == {"home", "units", "pipeline", "visits", "price_checks", "performance", "analytics", "approvals", "payouts",
-                                 "partners", "match_review", "logs"}
+                                 "partners", "match_review", "logs", "team"}
 
 
 # ── the database: CP team and every API ─────────────────────────────

@@ -49,7 +49,7 @@ def test_log_written_and_created_at_is_ist_default():
 
 def test_bad_log_rolls_back_update():
     seed("props", "properties", uid="U4", cp_name="A")
-    bad = lambda cur: cur.execute("INSERT INTO activity_logs (uid, nope) VALUES (%s, 1)", ("U4",))
+    bad = lambda cur, saved=None: cur.execute("INSERT INTO activity_logs (uid, nope) VALUES (%s, 1)", ("U4",))
     try:
         writes.update("props", "properties", {"uid": "U4"}, {"cp_name": "B"}, guard=None, logs=[bad])
     except Exception:
@@ -63,7 +63,7 @@ def test_no_row_and_bad_input():
     raises(LookupError, lambda: writes.update("props", "properties", {"uid": "nope"}, {"cp_name": "B"}, guard=None,
                                               logs=[writes.props_log("nope", "a", "b", "e", "n", {})]))
     assert count_logs("nope") == 0
-    raises(ValueError, lambda: writes.update("cp", "properties", {"uid": "U1"}, {"cp_name": "B"}, guard=None, logs=[]))
+    raises(ValueError, lambda: writes.update("nope", "properties", {"uid": "U1"}, {"cp_name": "B"}, guard=None, logs=[]))
     raises(ValueError, lambda: writes.update("props", "properties", {"uid": "U1"}, {}, guard=None, logs=[]))
 
 
@@ -96,7 +96,7 @@ def test_trigger_write_rolls_back():
     seed("props", "properties", uid="T1")
     before = one("props", "SELECT * FROM cp_inventory_status WHERE uid = 'T1'")
     assert before is not None
-    bad = lambda cur: cur.execute("INSERT INTO activity_logs (uid, nope) VALUES ('T1', 1)")
+    bad = lambda cur, saved=None: cur.execute("INSERT INTO activity_logs (uid, nope) VALUES ('T1', 1)")
     try:
         writes.update("props", "properties", {"uid": "T1"}, {"is_dead": True}, guard=None, logs=[bad])
     except Exception:
@@ -123,7 +123,7 @@ def test_change_recorded_only_after_commit():
     n = count_changes()
     raises(writes.Refused, lambda: writes.update("props", "properties", {"uid": "C1"}, {"cp_name": "B"}, guard=lambda r: "no", logs=[], change=("F", "C1")))
     raises(LookupError, lambda: writes.update("props", "properties", {"uid": "nope"}, {"cp_name": "B"}, guard=None, logs=[], change=("F", "nope")))
-    bad = lambda cur: cur.execute("INSERT INTO activity_logs (uid, nope) VALUES ('C1', 1)")
+    bad = lambda cur, saved=None: cur.execute("INSERT INTO activity_logs (uid, nope) VALUES ('C1', 1)")
     try:
         writes.update("props", "properties", {"uid": "C1"}, {"cp_name": "B"}, guard=None, logs=[bad], change=("F", "C1"))
     except Exception:
@@ -149,6 +149,44 @@ def test_failed_change_note_still_returns_the_saved_row():
     assert out == {"uid": "C2", "cp_name": "B"} and row("C2")["cp_name"] == "B"
 
 
+def cp_sub(public_id):
+    cp = seed("cp", "channel_partners", cp_code="C" + public_id, name="CP", phone=public_id)["id"]
+    return seed("cp", "submissions", public_id=public_id, status="Visit Completed", cp_id=cp, society_name="S")["id"]
+
+
+def test_cp_write_with_event():
+    s = cp_sub("P1")
+    out = writes.update("cp", "submissions", {"id": s}, {"status": "Offer"}, guard=None,
+                        logs=[writes.cp_event(s, "status_change", "Visit Completed", "Offer", "synced", None, None)])
+    assert out == {"id": s, "status": "Offer"}, out
+    ev = one("cp", "SELECT * FROM submission_events WHERE submission_id = %s", (s,))
+    assert (ev["kind"], ev["from_status"], ev["to_status"], ev["text"], ev["actor_cp_id"], ev["actor_rm_id"]) == \
+        ("status_change", "Visit Completed", "Offer", "synced", None, None), ev
+    assert ev["created_at"] is not None
+
+
+def test_cp_bad_event_rolls_back_status():
+    s = cp_sub("P2")
+    bad = lambda cur, saved=None: cur.execute("INSERT INTO submission_events (submission_id, nope) VALUES (%s, 1)", (s,))
+    try:
+        writes.update("cp", "submissions", {"id": s}, {"status": "Offer"}, guard=None, logs=[bad])
+    except Exception:
+        pass
+    else:
+        raise AssertionError("bad event did not fail")
+    assert one("cp", "SELECT status FROM submissions WHERE id = %s", (s,))["status"] == "Visit Completed"
+
+
+def test_cp_write_conn_needs_url():
+    from backend import config
+    real = config.CP_WRITE_DB_URL
+    config.CP_WRITE_DB_URL = ""
+    try:
+        raises(RuntimeError, throwaway._ORIGINAL["get_cp_write_conn"])
+    finally:
+        config.CP_WRITE_DB_URL = real
+
+
 if __name__ == "__main__":
     test_only_changed_columns()
     test_guard_refuses_and_nothing_written()
@@ -160,6 +198,9 @@ if __name__ == "__main__":
     test_empty_refusal_text_refuses()
     test_trigger_write_rolls_back()
     test_changes_shape()
+    test_cp_write_with_event()
+    test_cp_bad_event_rolls_back_status()
+    test_cp_write_conn_needs_url()
     test_change_recorded_only_after_commit()
     test_failed_change_note_still_returns_the_saved_row()
     print("ok")

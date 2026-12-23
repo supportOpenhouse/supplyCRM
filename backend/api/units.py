@@ -56,7 +56,7 @@ def _apply_changes() -> None:
             return
         raw = d["raw"]
         for kind, ref in changes.since(d["change_version"][1]):
-            raw = svc.patch(raw, kind, ref, svc.fetch_one(kind, ref))
+            raw = svc.patch(raw, kind, ref, svc.fetch_one(kind, ref, raw))
         _flats.replace(d, {"raw": raw, **svc.assemble(raw), "change_version": new})
 
 
@@ -135,6 +135,9 @@ def _filter(units: list[dict], args, skip: tuple = ()) -> list[dict]:
         if bhks and not (u["bhk"] in bhks or "other" in bhks and u["bhk"] not in STANDARD_BHK):
             return False
         if oh and (oh == "matched") != bool(u["oh_price"]) or get("conflict") and not u["ask_conflict"]:
+            return False
+        if (get("starred") and not u["starred"] or get("priority_request") and not u["priority_request"]
+                or get("pending_followup") and not svc.pending_followup(u, today)):
             return False
         ask = u["ask"]
         if (lo is not None or hi is not None) and not (ask and (lo is None or ask >= lo) and (hi is None or ask <= hi)):

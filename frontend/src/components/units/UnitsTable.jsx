@@ -25,7 +25,7 @@ function NextDate({ u }) {
   );
 }
 
-export default function UnitsTable({ items, sort, onSort }) {
+export default function UnitsTable({ items, sort, onSort, onChange }) {
   const [open, setOpen] = useState(null);      // one row at a time
   const flip = (id) => setOpen((o) => (o === id ? null : id));
   if (!items.length) return <div className="card-block"><div className="empty-state">No flats match these filters.</div></div>;
@@ -52,7 +52,7 @@ export default function UnitsTable({ items, sort, onSort }) {
               <td>{u.cp_code || '—'}</td>
               <td><SlideText><NextDate u={u} /></SlideText></td>
             </tr>
-            {open === u.id && <tr className="ud-row"><td colSpan={COLS.length}><UnitDropdown id={u.id} /></td></tr>}
+            {open === u.id && <tr className="ud-row"><td colSpan={COLS.length}><UnitDropdown id={u.id} onChange={onChange} /></td></tr>}
             </Fragment>
           ))}
         </tbody>

@@ -18,6 +18,8 @@ for pair in scrm_direct:DATABASE_URL scrm_props:PROPERTIES_DB_URL scrm_cp:CP_DB_
   # restore errors (e.g. Neon-only "pg_attver") are tolerated; an empty result is not
   "$PGBIN/psql" -h localhost -p $PORT -U postgres -q -d "$db" -f "$DATA/$db.sql" >/dev/null 2>"$DATA/restore_$db.err" || true
   rm "$DATA/$db.sql"
+  # Neon sessions run in UTC (naive NOW() columns); this server runs in the machine's zone
+  "$PGBIN/psql" -h localhost -p $PORT -U postgres -q -d postgres -c "ALTER DATABASE $db SET timezone TO 'UTC'"
   n=$("$PGBIN/psql" -h localhost -p $PORT -U postgres -d "$db" -Atc "select count(*) from pg_tables where schemaname='public'")
   [ "$n" -gt 0 ] || { echo "$db: restored 0 tables" >&2; exit 1; }
   echo "$db: restored, $(grep -c ERROR "$DATA/restore_$db.err" || true) errors (see $DATA/restore_$db.err)"

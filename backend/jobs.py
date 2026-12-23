@@ -2,10 +2,18 @@
 import os
 import sys
 import traceback
+from datetime import datetime
 
-from .services import price_checks
+from .services import price_checks, reminders
 
-JOBS = {"price_checks": price_checks.save_new}
+
+def reminders_job(now: datetime | None = None) -> dict:
+    """Morning before 14:00 IST, else evening (cron 04:30 and 12:30 UTC). Returns (and so prints) summary(): counts and POC names only."""
+    hour = (now or datetime.now(reminders.IST)).astimezone(reminders.IST).hour
+    return reminders.summary(reminders.run("morning" if hour < 14 else "evening"))
+
+
+JOBS = {"price_checks": price_checks.save_new, "reminders": reminders_job}
 
 
 def enabled(name: str) -> bool:

@@ -6,10 +6,11 @@ import StageBoxes from './StageBoxes.jsx';
 import UnitsTable from './UnitsTable.jsx';
 
 // Stage boxes + paged flats table. `onData` hands the tile counts to the page around it.
-export default function UnitsList({ params, set, onData, openOnly = false }) {
+export default function UnitsList({ params, set, onData, openOnly = false, refresh = 0 }) {
   const query = params.toString();
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
+  const [turn, setTurn] = useState(0);    // bumped by a change made in an open row
   useEffect(() => {
     let live = true;
     setError(null);
@@ -17,7 +18,7 @@ export default function UnitsList({ params, set, onData, openOnly = false }) {
       .then((r) => { if (live) { setData(r); onData?.(r); } })
       .catch((e) => { if (live) setError(e.data?.error || e.message); });
     return () => { live = false; };
-  }, [query]); // onData is a state setter
+  }, [query, turn, refresh]); // onData is a state setter
   return (
     <>
       <StageBoxes data={data} params={params} set={set} openOnly={openOnly} />
@@ -26,7 +27,7 @@ export default function UnitsList({ params, set, onData, openOnly = false }) {
           : (
             <>
               <Pager data={data} set={set} />
-              <UnitsTable items={data.items} sort={params.get('sort')} onSort={(sort) => set({ sort })} />
+              <UnitsTable onChange={() => setTurn((n) => n + 1)} items={data.items} sort={params.get('sort')} onSort={(sort) => set({ sort })} />
             </>
           )}
     </>

@@ -21,11 +21,15 @@ Stage rules
 """
 from __future__ import annotations
 
+import json
 import re
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, time, timedelta, timezone
 
+import requests
+
+from .. import config
 from ..db import get_conn, get_cp_conn, get_props_conn
 from . import decisions
 
@@ -85,6 +89,7 @@ WHERE s.deleted_at IS NULL"""
 FORMS_SQL = """
 SELECT p.uid, p.lead_id, p.source, p.city, p.society_name AS society, p.tower_no AS tower, p.unit_no, p.configuration,
        p.area_sqft, p.floor, p.demand_price, p.offer_price, p.guaranteed_sale_price, p.contact_no, p.owner_broker_name, p.assigned_by, p.field_exec,
+       p.is_high_priority, p.direct_demand_priority, p.pricing_comments, p.pricing_comments_at, p.supply_dash_brokerage, p.property_score, p.price_score,
        p.schedule_date, p.schedule_time, p.followup_dates, p.created_at, p.schedule_submitted_at, p.visit_submitted_at,
        p.token_submitted_at, p.token_deal_submitted_at, p.ama_submitted_at, p.pending_request_submitted_at, p.cp_bill_submitted_at,
        p.final_submitted_at, p.listing_submitted_at, p.status_override, p.status_override_at, p.is_dead, p.is_token_refunded, p.poc_comments_at,
@@ -95,6 +100,7 @@ LEFT JOIN (SELECT uid, min(created_at) FILTER (WHERE action <> 'email_token_requ
                   min(created_at) FILTER (WHERE action = 'email_token_request') AT TIME ZONE 'Asia/Kolkata' AS token_mailed
            FROM activity_logs WHERE action IN ('visit_submitted', 'visit_resubmitted', 'email_token_request') GROUP BY uid) l USING (uid)
 WHERE p.replicated IS NOT TRUE"""
+LEGACY_EDITS_SQL = "SELECT uid, field, value, updated_at FROM legacy_edits"
 SOCIETY_SQL = "SELECT city, society_name, micro_market, category, locality, possession_year FROM master_societies"
 
 
@@ -198,6 +204,12 @@ def current_follow_up(history):
         return None
 
 
+def pending_followup(u: dict, today: date) -> bool:
+    """The Tracker's yellow row (spec 1e): a Forms record's latest follow-up is due and no POC comment came on or after it
+    (from_forms already drops a cleared one). Any stage, unlike the flat's own follow_up, which only chases up to Negotiation."""
+    return any(r["follow_up"] and r["follow_up"] <= today for r in u["records"] if r["kind"] == "F")
+
+
 # ── the three record shapes → one ────────────────────────────────────
 
 def _forms_stage_at(r, stage, status):
@@ -260,7 +272,75 @@ def from_forms(r) -> dict:
             "field_exec": (r["field_exec"] or "").strip() or None, "booked_at": aware(r["schedule_submitted_at"]),
             "done_at": aware(done), "token_at": aware(token), "paid_at": aware(r["token_deal_submitted_at"]), "status": status,
             "signed_at": aware(r["ama_date"]) if r["ama_uploaded"] else None, "sale_price": rupees(r["guaranteed_sale_price"]),
-            "moved": len((r["visit_date_history"] or {}).get("reschedules") or []), "cancel_reason": r["cancel_reason"], "dup": status == "Duplicacy"}
+            "moved": len((r["visit_date_history"] or {}).get("reschedules") or []),
+            "cancelled_on": (r["visit_date_history"] or {}).get("cancelled_on") or None, "cancel_reason": r["cancel_reason"], "dup": status == "Duplicacy",
+            "is_high_priority": bool(r["is_high_priority"]), "direct_demand_priority": bool(r["direct_demand_priority"]), "pricing_comments": r["pricing_comments"], "pricing_comments_at": aware(r["pricing_comments_at"]),
+            "offer_price": r["offer_price"], "supply_dash_brokerage": r["supply_dash_brokerage"], "property_score": r["property_score"],
+            "price_score": r["price_score"], "legacy": False}
+
+
+# ── LEGACY-* rows: the old sheet's flats, as the Tracker shows them (spec §7) ──
+
+# legacy_edits.field → the sheet row's key (the Tracker's FIELD_TO_KEY), and the fields whose updated_at is a timestamp there
+FIELD_TO_KEY = {
+    "status_override": "statusOverride", "offer_price": "offerPrice", "property_score": "propertyScore", "price_score": "priceScore",
+    "supply_dash_brokerage": "supplyDashBrokerage", "pricing_comments": "pricingComments", "society_name": "society", "locality": "locality",
+    "tower_no": "towerNo", "unit_no": "unitNo", "configuration": "configuration", "demand_price": "demandPrice", "area_sqft": "areaSqft",
+    "floor": "floor", "source": "source", "exit_facing": "exitFacing", "first_name": "ownerName", "contact_no": "contactNo",
+    "assigned_by": "assignedBy", "field_exec": "fieldExec", "bathrooms": "bathrooms", "balconies": "balconies", "parking": "parking",
+    "furnishing": "furnishing", "registry_status": "registryStatus", "occupancy_status": "occupancyStatus", "video_link": "videoLink",
+    "guaranteed_sale_price": "guaranteedSalePrice", "performance_guarantee": "performanceGuarantee", "initial_period": "initialPeriod",
+    "grace_period": "gracePeriod", "outstanding_loan": "outstandingLoan", "bank_name_loan": "bankNameLoan",
+    "exit_compass_image": "exitCompassImage", "balcony_details": "balconyDetails", "followup_dates": "followupDates",
+    "is_high_priority": "isHighPriority"}
+COMMENT_TS_MAP = {"poc_comments": "pocCommentsAt", "rahool_comments": "rahoolCommentsAt", "prashant_comments": "prashantCommentsAt",
+                  "manager_comments": "managerCommentsAt", "pricing_comments": "pricingCommentsAt", "status_override": "statusOverrideAt"}
+_camel = lambda col: re.sub(r"_(\w)", lambda m: m.group(1).upper(), col)
+# FORMS_SQL column → sheet key; every other column is None for a legacy row
+LEGACY_COLS = {**{c: _camel(c) for c in ("uid", "source", "city", "society", "configuration", "floor", "demand_price", "offer_price",
+                                         "guaranteed_sale_price", "contact_no", "assigned_by", "field_exec", "schedule_date",
+                                         "followup_dates", "status_override", "status_override_at", "poc_comments_at", "is_high_priority", "pricing_comments",
+                                         "pricing_comments_at", "supply_dash_brokerage", "property_score", "price_score")},
+               **{c: _camel(c) for c, _ in _AUTO}, "lead_id": "leadId", "tower": "towerNo", "unit_no": "unitNo",
+               "owner_broker_name": "ownerName"}
+
+
+def legacy_sheet() -> list[dict]:
+    """The sheet's rows (a JSON array), or [] with no LEGACY_SHEET_URL. Any error fails the load."""
+    if not config.LEGACY_SHEET_URL:
+        return []
+    res = requests.get(config.LEGACY_SHEET_URL, timeout=20)
+    res.raise_for_status()
+    return res.json()
+
+
+def from_legacy(row: dict, edits: list[dict]) -> dict:
+    """A sheet row with its legacy_edits applied (as the Tracker does), as a Forms record with legacy=True."""
+    row = dict(row)
+    for e in edits:
+        key = FIELD_TO_KEY.get(e["field"])
+        if key in ("balconyDetails", "followupDates"):
+            try:
+                row[key] = json.loads(e["value"])
+            except ValueError:      # the Tracker shows a bad array as empty
+                row[key] = []
+        elif key == "isHighPriority":
+            row[key] = e["value"] == "true"
+        elif key:
+            row[key] = e["value"]
+        if e["field"] in COMMENT_TS_MAP and e["updated_at"]:
+            row[COMMENT_TS_MAP[e["field"]]] = e["updated_at"]
+    forms = defaultdict(lambda: None, {col: row.get(key) or None for col, key in LEGACY_COLS.items()})
+    area = re.match(r"\s*(\d+(?:\.\d+)?)", str(row.get("areaSqft") or ""))
+    forms["area_sqft"] = float(area.group(1)) if area else None
+    return {**from_forms(forms), "legacy": True}
+
+
+def legacy_records(sheet: list[dict], edits: list[dict]) -> list[dict]:
+    by_uid = defaultdict(list)
+    for e in edits:
+        by_uid[e["uid"]].append(e)
+    return [from_legacy(r, by_uid[r["uid"]]) for r in sheet]
 
 
 def linked_source(visit: dict | None, recs: list[dict]) -> dict | None:
@@ -361,6 +441,8 @@ def merge(recs: list[dict], societies: dict, prices: dict, now: datetime) -> dic
         "ask": first("ask"), "oh_price": oh, "offer": visit["offer"] if visit else None,
         "ask_conflict": len(asks) > 1 and max(asks) > min(asks) * (1 + ASK_CONFLICT),
         "follow_up": follow,
+        # Tracker flags: any Forms record of the flat (a flat can be the Tracker's row more than once)
+        "starred": any(r.get("is_high_priority") for r in recs), "priority_request": any(r.get("direct_demand_priority") for r in recs),
         "visit_date": visit["visit_date"] if visit else None, "visit_time": visit["visit_time"] if visit else None,
         "seller": first("seller"), "phone": first("phone"),
         "records": sorted(recs, key=lambda r: r["at"] or now),
@@ -384,24 +466,37 @@ def _fetch(get, *sqls):
 
 def fetch() -> dict:
     """Everything read from the three portals' databases."""
-    with ThreadPoolExecutor(3) as pool:
+    with ThreadPoolExecutor(4) as pool:
         d = pool.submit(_fetch, get_conn, DIRECT_SQL, PRICE_SQL)
         c = pool.submit(_fetch, get_cp_conn, CP_SQL)
-        f = pool.submit(_fetch, get_props_conn, FORMS_SQL, SOCIETY_SQL)
-        (direct, price_rows), (subs,), (forms, society_rows) = d.result(), c.result(), f.result()
+        f = pool.submit(_fetch, get_props_conn, FORMS_SQL, SOCIETY_SQL, LEGACY_EDITS_SQL)
+        s = pool.submit(legacy_sheet)
+        (direct, price_rows), (subs,), (forms, society_rows, edits), sheet = d.result(), c.result(), f.result(), s.result()
     prices = defaultdict(list)
     for p in price_rows:
         prices[(bucket(p["city"]), norm(p["society"]), bhk(p["bhk"]))].append((p["area_sqft"], p["acq_price"], p["price"]))
     return {
-        "records": without_tests([from_direct(r) for r in direct] + [from_cp(r) for r in subs] + [from_forms(r) for r in forms]), "prices": prices,
+        "records": without_tests([from_direct(r) for r in direct] + [from_cp(r) for r in subs] + [from_forms(r) for r in forms]
+                                 + legacy_records(sheet, edits)), "prices": prices,
+        "legacy_sheet": {r["uid"]: r for r in sheet},     # fetch_one rebuilds a LEGACY record from this row (no sheet download)
         "societies": {(bucket(s["city"]), norm(s["society_name"])): {
             "name": s["society_name"], "micro_market": s["micro_market"], "tier": s["category"],
             "locality": s["locality"], "possession_year": s["possession_year"]} for s in society_rows},
         "as_of": datetime.now(timezone.utc)}
 
 
-def fetch_one(kind: str, ref: str) -> list[dict]:
-    """One record's rows (usually one; none once it no longer qualifies), read with fetch()'s own SQL narrowed to its ref."""
+def fetch_one(kind: str, ref: str, raw: dict) -> list[dict]:
+    """One record's rows (usually one; none once it no longer qualifies), read with fetch()'s own SQL narrowed to its ref.
+    A LEGACY record = its sheet row as fetch() loaded it (raw["legacy_sheet"]) + its legacy_edits, read now."""
+    if kind == "F" and ref.startswith("LEGACY-"):
+        sheet = [raw["legacy_sheet"][ref]] if ref in raw["legacy_sheet"] else []
+        conn = get_props_conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(LEGACY_EDITS_SQL + " WHERE uid = %s", (ref,))
+                return without_tests(legacy_records(sheet, cur.fetchall()))
+        finally:
+            conn.close()
     if kind == "C":   # from_cp's ref: public_id, else 'S' + id
         where, params = "q.public_id = %(ref)s OR q.public_id IS NULL AND q.id = %(id)s", {"ref": ref, "id": int(ref[1:]) if re.fullmatch(r"S\d+", ref) else None}
     else:

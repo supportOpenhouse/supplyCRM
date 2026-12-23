@@ -17,7 +17,7 @@ EVERYONE, MANAGERS, ADMINS = "everyone", "managers", "admins"
 PAGES: dict[str, set[str]] = {
     **{p: {EVERYONE} for p in ("home", "units", "pipeline", "visits", "price_checks")},
     "performance": {MANAGERS},
-    **{p: {ADMINS} for p in ("analytics", "approvals", "payouts", "partners", "match_review", "logs")},
+    **{p: {ADMINS} for p in ("analytics", "approvals", "payouts", "partners", "match_review", "logs", "team")},
 }
 
 TEAM_SQL = """WITH RECURSIVE team(id) AS (SELECT id FROM rms WHERE id = %s
@@ -55,7 +55,7 @@ def cp_team(p: dict) -> set[int]:
         conn.close()
 
 
-def _forms_names(p: dict) -> set[str]:
+def forms_names(p: dict) -> set[str]:
     f = p["forms"]
     if f:
         names = [f["name"], *(f["managed_team"] or [])]
@@ -81,7 +81,7 @@ def _seer(p: dict, team: set[int] | None):
     d, cp = p["direct"], p["cp"]
     if team is None:
         team = cp_team(p)
-    names = _forms_names(p)
+    names = forms_names(p)
     manager_of = _expand(d["cities"] or []) if d and d["role"] == "manager" else set()
     viewer_city = (cp["city"] or "").strip().lower() if cp and cp["role"] == "viewer" else None
 
