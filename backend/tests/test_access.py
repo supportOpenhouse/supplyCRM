@@ -188,7 +188,7 @@ def test_every_list_matches_its_scope():
         manager = email == "boss@openhouse.in"
         assert me["pages"] == sorted(["home", "units", "visits", "price_checks", *(["performance"] if manager else [])]), me
         assert client.get("/api/payouts", headers=H).status_code == 403
-        first, rows = all_pages("/api/units?sort=uid:asc")        # no status picked = the open flats (all of these are open)
+        first, rows = all_pages("/api/units?sort=uid:asc")        # no status picked = ALL: every supply flat this person sees
         got = {row["id"] for row in rows}
         assert first["total"] == len(rows), (email, first["total"], len(rows))
         assert sum(first["statuses"].values()) == len(rows) == first["visible"], first["statuses"]

@@ -2,7 +2,6 @@ import { useRef, useState } from 'react';
 import { api } from '../../api/client.js';
 import { toast } from '../../utils/toast.js';
 import { useAuth } from '../../contexts/AuthContext.jsx';
-import useGet from '../../utils/useGet.js';
 import PageState from '../PageState.jsx';
 
 const IST = { timeZone: 'Asia/Kolkata' };
@@ -12,9 +11,9 @@ const thumb = (url) => url.replace('/upload/', '/upload/f_auto,q_auto,c_limit,w_
 const MAX = 10 * 1024 * 1024;
 
 // The flat's notes (the Supply Closure Tracker's thread, with its words), oldest first. Add box only where the server says `can_post`.
-export default function Notes({ id, onChange }) {
+// The thread (GET /api/notes/<id>: data, error, reload) is read by UnitDropdown when the row opens, for the tab's count.
+export default function Notes({ id, data, error, reload, onChange }) {
   const { user } = useAuth();
-  const { data, error, reload } = useGet(`/api/notes/${encodeURIComponent(id)}`, true);
   const [text, setText] = useState('');
   const [file, setFile] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -58,7 +57,7 @@ export default function Notes({ id, onChange }) {
       <ol className="ud-events">
         {data.notes.map((n) => (
           <li key={n.id} className="ud-note">
-            <div><strong>{n.author_name}</strong> <span className="muted">{n.source === 'imported' ? (n.note_date ? day(n.note_date) : 'undated') : when(n.created_at)}{n.updated_at && ' (edited)'}{n.source === 'imported' && [' · imported', n.kind, n.author_source].filter(Boolean).join(' · ').replace(' · imported · ', ' · imported ')}</span>
+            <div><strong>{n.author_name}</strong><span className="muted"> · {n.source === 'imported' ? (n.note_date ? day(n.note_date) : 'undated') : when(n.created_at)}{n.updated_at && ' (edited)'}{n.source === 'imported' && [' · imported', n.kind, n.author_source].filter(Boolean).join(' · ').replace(' · imported · ', ' · imported ')}</span>
               {n.author_email && n.author_email.toLowerCase() === user.email.toLowerCase() && editing !== n.id && <> <button type="button" className="btn-link" onClick={() => { setEditing(n.id); setDraft(n.note); }}>Edit</button></>}
             </div>
             {editing === n.id ? (
@@ -83,7 +82,8 @@ export default function Notes({ id, onChange }) {
       {data.can_post && (
         <div className="ud-note ud-add">
           <label htmlFor={`note-${id}`}>Add a note</label>
-          <textarea id={`note-${id}`} rows={2} value={text} onChange={(e) => setText(e.target.value)} />
+          <textarea id={`note-${id}`} rows={2} value={text} placeholder="Write a note… (Enter to send, Shift+Enter for new line)" onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!busy) post(); } }} />
           <div className="modal-actions">
             <button type="button" className="btn-primary" disabled={busy || (!text.trim() && !file)} onClick={post}>{busy ? 'Sending…' : 'Send'}</button>
             <input ref={picker} type="file" hidden onChange={(e) => { const f = e.target.files[0]; if (f && f.size > MAX) { toast('File is over 10 MB', 'error'); e.target.value = ''; } else setFile(f || null); }} />

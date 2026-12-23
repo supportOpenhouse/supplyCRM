@@ -21,7 +21,7 @@ export function useFilters() {
 // resetLabel renames Reset. `counted` = the params Filters (n) and Reset go by (default: all of them);
 // `keep` = values Reset leaves in place. A page whose own boxes share a Filters field passes both, so a box pick stays out of the count.
 export default function Toolbar({ params, set, filters, placeholder = 'Search any field: ID, society, unit, phone, CP code', resetLabel = 'Reset',
-  className = '', counted = params, keep = {} }) {
+  counted = params, keep = {} }) {
   const applied = params.get('q') || '';
   const [q, setQ] = useState(applied);
   const [open, setOpen] = useState(false);
@@ -29,7 +29,7 @@ export default function Toolbar({ params, set, filters, placeholder = 'Search an
   const city = params.get('city') || '';
   const n = filters ? countFilters(counted, filters.fields) : 0;
   return (
-    <div className={className ? `toolbar ${className}` : 'toolbar'}>
+    <div className="toolbar">
       <SlideTabs className="city-tabs">
         {['', ...CITIES].map((c) => (
           <button key={c} type="button" className={city === c ? 'tab tab-active' : 'tab'} onClick={() => set({ city: c })}>{c || 'ALL'}</button>

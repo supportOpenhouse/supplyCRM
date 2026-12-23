@@ -109,7 +109,7 @@ export default function Units() {
         </div>
       </div>
       <Toolbar params={params} set={set} filters={UNIT_FILTERS} placeholder="Search any lead eg: OHGD1709 Sahaj" resetLabel="× Clear"
-        className="un-bar" counted={counted} keep={{ status: inBoxes.join('|') }} />
+        counted={counted} keep={{ status: inBoxes.join('|') }} />
       <UnitsList params={params} set={set} onData={setData} refresh={refresh} />
     </>
   );

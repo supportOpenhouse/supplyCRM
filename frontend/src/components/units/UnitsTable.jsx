@@ -1,24 +1,25 @@
 import { Fragment, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { formatDateCompact, formatDateShort as day, isDateBeforeToday } from '../../utils/format.js';
+import { formatDateCompact, formatDateShort as day, formatPrice, isDateBeforeToday } from '../../utils/format.js';
 import { IconChevron } from '../icons.jsx';
 import SlideText from '../SlideText.jsx';
 import SortHead from './SortHead.jsx';
 import UnitDropdown from './UnitDropdown.jsx';
 import { Sources, flatName, statusColor } from './bits.jsx';
 
-// See SortHead. Widths are strict; the first column takes whatever is left. Headers and cell texts are the
+// See SortHead. Widths are strict; the first column takes whatever is left. Headers and cell words are the
 // Supply Closure Tracker's where it has the same field (docs/phase1-tracker-list-spec.md §4); In stage, First CP and Next date are ours.
+// Prices keep the old list's values and format (₹ L / ₹ Cr), and the server sorts them on the same values.
 const COLS = [
   ['society', 'Society', null], [null, 'Source', 152], ['status', 'Status', 138], ['stage_at', 'In stage', 98, false, 'desc'], ['poc', 'POC', 112],
   ['ask', 'Ask (in Lakhs)', 116, true, 'desc'], ['oh_price', 'OH Price', 108, true, 'desc'], [null, 'First CP', 86], ['follow_up', 'Next date', 146],
 ];
 
-// helpers.js ohPriceCell: its words, in the list's plain cells (the reason on the second line)
+// helpers.js ohPriceCell: its words, in the list's plain cells (the reason on the second line); a matched price as the old list showed it
 function OhPrice({ u }) {
   const c = u.oh_check;
   if (!c) return '—';
-  if (c.state === 'match') return <span title={c.area ? `Matched ${c.area}sqft` : 'Matched on area'}>{Math.round(u.oh_price / 100000).toLocaleString('en-IN')}</span>;
+  if (c.state === 'match') return <span title={c.area ? `Matched ${c.area}sqft` : 'Matched on area'}>{formatPrice(u.oh_price)}</span>;
   const [sub, tip] = {
     no_area: ['no area', "Listing has no area, so it can't be area-matched"],
     area_off: ['area off', `Nearest priced area is ${c.off} sqft off — open card to verify`],
@@ -75,14 +76,14 @@ export default function UnitsTable({ items, sort, onSort, onChange, empty = 'No 
               onClick={(e) => { if (!e.target.closest('a')) flip(u.id); }} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) flip(u.id); }}>
               <td className="ud-flat">
                 <span className="ud-chev"><IconChevron size={14} /></span>
-                <SlideText><Link className="inv-td-society" to={`/units/${u.id}`}>{u.society} · {flatName(u)}</Link></SlideText>
-                <SlideText className="un-sub">{[u.id, u.city, u.bhk && `${u.bhk} BHK`, u.tier && `L${u.tier}`].filter(Boolean).join(' · ')}</SlideText>
+                <SlideText>{u.tier && <span className="city-chip un-tier">L{u.tier}</span>}<Link className="inv-td-society" to={`/units/${u.id}`}>{u.society} · {flatName(u)}</Link></SlideText>
+                <SlideText className="un-sub">{[u.id, u.city, u.bhk && `${u.bhk} BHK`].filter(Boolean).join(' · ')}</SlideText>
               </td>
               <td><SlideText><Sources u={u} /></SlideText></td>
               <td><Status u={u} /></td>
               <td className="inv-td-muted">{u.days}d</td>
               <td className={u.tk.poc ? '' : 'inv-td-muted'}><SlideText>{u.tk.poc || '—'}</SlideText></td>
-              <td className="inv-td-num">{u.tk.ask == null || u.tk.ask === '' ? '—' : u.tk.ask}</td>
+              <td className="inv-td-num">{formatPrice(u.ask)}</td>
               <td className="inv-td-num"><OhPrice u={u} /></td>
               <td>{u.cp_code || '—'}</td>
               <td><SlideText><NextDate u={u} /></SlideText></td>

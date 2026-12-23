@@ -103,7 +103,8 @@ export default function FieldEdits({ id, onChange }) {
           ? <button type="button" className="btn-ghost" aria-pressed={starred} onClick={() => { setStar(!starred); save(!starred).then((ok) => { if (!ok) setStar(starred); }); }}>{starred ? '★ Starred' : '☆ Star'}</button>
           : (starred ? '★ Starred' : '')}
       </Row>
-      <Row label="Pricing Comments">{typed('pricing_comments', 'Pricing Comments', true)}{ago && <span className="muted"> · {ago}</span>}</Row>
+      {/* as the Tracker: editors see when the comments last changed, under the box; everyone else the text, or — */}
+      <Row label="Pricing Comments">{can.pricing_comments ? <>{typed('pricing_comments', 'Pricing Comments', true)}{ago && <span className="muted">{ago}</span>}</> : v.pricing_comments}</Row>
       <Row label="Offer Price">{typed('offer_price', 'Offer Price')}</Row>
       <Row label="Brokerage">{typed('supply_dash_brokerage', 'Brokerage')}</Row>
       {[['property_score', 'Property Score'], ['price_score', 'Price Score']].map(([f, label]) => (

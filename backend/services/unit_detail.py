@@ -153,7 +153,9 @@ def _report(uid, r):
         return None
     web = lambda v: str(v or "").startswith(("https://", "http://"))
     sides = [b for b in r["balcony_details"] or [] if isinstance(b, dict)]
-    photos = [(label, r[c]) for label, c in PHOTOS] + [(f"Balcony {i} {what}", b.get(k)) for i, b in enumerate(sides, 1) for what, k in (("compass", "compass_image"), ("view", "view_image"))]
+    # the Tracker's balcony caption (attached to · facing · view), view photo first; " · Compass" tells its second photo apart
+    cap = lambda b: " · ".join(str(b[k]) for k in ("attached_to", "facing", "view") if b.get(k)) or "Balcony"
+    photos = [(label, r[c]) for label, c in PHOTOS] + [(cap(b) + tail, b.get(k)) for b in sides for tail, k in (("", "view_image"), (" · Compass", "compass_image"))]
     return {"uid": uid, "at": r["visit_submitted_at"], **{k: r[k] for k in REPORT}, "video_link": r["video_link"] if web(r["video_link"]) else None,
             "balcony_details": [{k: b.get(k) for k in ("attached_to", "facing", "view")} for b in sides], "photos": [{"label": l, "url": v} for l, v in photos if web(v)]}
 

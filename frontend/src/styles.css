@@ -2027,6 +2027,8 @@ button.cpm-item { width: 100%; text-align: left; font: inherit; color: inherit; 
 @media (prefers-reduced-motion: reduce) { .slide-text.sliding .slide-text-in { animation-duration: .01ms; } }
 .un-warn { color: var(--red-fg); }
 .un-sub { font-size: 11.5px; font-weight: 400; color: var(--text-muted); margin-top: 2px; }
+/* Society tier tag (L1 / L2 / L3) in front of the society name; the name keeps its own colour. */
+.un-tier { margin-right: 6px; padding: 1px 6px; vertical-align: 1px; }
 /* Strict list: fixed columns, one line per text, every row the same height. */
 .un-table { table-layout: fixed; min-width: 1110px; }
 .un-table .inv-th { white-space: nowrap; overflow: hidden; }
@@ -2217,9 +2219,6 @@ button.cpm-item { width: 100%; text-align: left; font: inherit; color: inherit; 
 .ud-row > td { padding: 14px 16px 18px; background: var(--surface-2); border-bottom: 1px solid var(--hairline); white-space: normal; }
 .ud-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .ud-pills { max-width: 100%; overflow-x: auto; }
-.ud-head > .ud-pills { flex: 0 1 auto; min-width: 0; }
-.ud-tools { display: flex; align-items: flex-end; gap: 12px; flex: none; }
-.ud-head-end { justify-content: flex-end; }
 .ud-pills .tab { flex: none; white-space: nowrap; }
 .ud > .ud-pills { margin-bottom: 12px; }
 .ud-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px 20px; margin-bottom: 12px; }
@@ -2268,22 +2267,22 @@ button.cpm-item { width: 100%; text-align: left; font: inherit; color: inherit; 
 /* steps wrap onto rows instead of scrolling */
 .bx-steps { grid-auto-flow: row; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); overflow: visible; row-gap: 12px; }
 
-/* Supply Tracker list (pages/Units.jsx): the city tabs stay on one line on phones ("All Cities" is two words) */
-.un-bar .city-tabs { max-width: 100%; overflow-x: auto; }
-.un-bar .city-tabs .tab { flex: none; white-space: nowrap; }
-@media (max-width: 420px) { .un-bar .city-tabs .tab { padding: 7px 11px; } }
-
-/* Supply Tracker dropdown: the Tracker's edit tabs (Closure edits, Seller App, Mails) */
-.ud-tabs { flex-wrap: wrap; }
-.ud-tabs > .btn-link { margin-left: auto; }
+/* Supply Tracker dropdown: the tool row (Status, Followup Date, Open full page; at the right of the second head on every tab)
+   and the Tracker's edit tabs (Closure edits, Seller App, Mails) */
+.ud-head > .ud-pills { flex: 0 1 auto; min-width: 0; }
+.ud-tools { display: flex; align-items: flex-start; gap: 12px; flex: none; }
+.ud-head-end { justify-content: flex-end; }
+.ud-head > .ud-tools { margin-left: auto; }
+.ud-tools label .muted { display: block; }
 .ud-edits .field-row { margin-bottom: 0; }
 .ud h4 { margin: 16px 0 8px; }
 .ud .bx-mail > .bx-mail-body { max-height: 380px; overflow-y: auto; }
 @media (max-width: 768px) {
-  /* the tool row drops under the timeline filter and both controls shrink to fit */
+  /* the tool row drops under the timeline filter, both controls shrink to fit, Open full page goes under them at the right */
   .ud-head:has(> .ud-tools) { flex-wrap: wrap; }
   .ud-tools { flex: 1 1 100%; }
   .ud-tools label { flex: 1; min-width: 0; }
+  .ud-head > .btn-link { margin-left: auto; }
   /* each paper's name and status on one line, its files and Upload under them */
   .ud .bx-papers, .ud .bx-papers tbody { display: block; }
   .ud .bx-papers tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; border-bottom: 1px solid var(--hairline); }

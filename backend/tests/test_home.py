@@ -29,8 +29,8 @@ def test():
 
 
 def test_attention_counts_match_their_lists():
-    """Every Needs-attention item counts with the filters its link opens: the open-flats items name the open statuses
-    (the same flats the Supply Tracker lists when no status is picked)."""
+    """Every Needs-attention item counts with the filters its link opens. The Supply Tracker lists every supply flat when no
+    status is picked (ALL), so the open-flats items name the open statuses."""
     from backend.api.home import ATTENTION
     from backend.api import units as api
     from backend.tests.test_units import tflat

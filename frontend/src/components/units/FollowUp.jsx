@@ -22,13 +22,13 @@ export default function FollowUp({ id, onChange }) {
   const now = hist.length ? hist[hist.length - 1].date : '';
   const tip = hist.length > 1
     ? `History:\n${hist.map((e, i) => `${i + 1}. ${e.date || '—'}${e.set_at ? ` (set ${new Date(e.set_at).toLocaleDateString('en-IN')})` : ''}`).join('\n')}` : undefined;
-  if (!data.can_edit) return <span title={tip}>{now ? formatDateShort(now) : '—'}{hist.length > 1 && <span className="muted"> · {hist.length} changes</span>}</span>;
+  if (!data.can_edit) return <span title={tip}>{now ? formatDateShort(now) : '—'}{hist.length > 1 && <span className="muted">{hist.length} changes</span>}</span>;
   const pick = (v) => { setPending(v); last.current = v; clearTimeout(timer.current); timer.current = setTimeout(() => send(v), WAIT); };
   return (
     <span title={tip}>
       <input type="date" aria-label="Followup Date" value={pending ?? now} onChange={(e) => pick(e.target.value)} />
-      {pending !== null && <span className="muted"> saving…</span>}
-      {hist.length > 1 && pending === null && <span className="muted"> · {hist.length} changes</span>}
+      {pending !== null && <span className="muted">saving…</span>}
+      {hist.length > 1 && pending === null && <span className="muted">{hist.length} changes</span>}
     </span>
   );
 }

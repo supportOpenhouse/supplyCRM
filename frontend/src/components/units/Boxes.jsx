@@ -195,7 +195,7 @@ export function SellerAppBox({ id }) {
               {d.kyc.status === 'fix_needed' && d.kyc.fix_reason && <div className="note-error">Fix asked: {d.kyc.fix_reason}</div>}
               {!d.kyc.files?.length ? <div className="muted">No files uploaded yet</div> : (
                 <>
-                  {d.kyc.files.map((f) => <button key={f.id} type="button" className="btn-ghost" title={f.filename || ''} onClick={() => openKyc(id, Number(f.id))}>{f.label}</button>)}
+                  <div className="ud-links">{d.kyc.files.map((f) => <button key={f.id} type="button" className="btn-ghost" title={f.filename || ''} onClick={() => openKyc(id, Number(f.id))}>{f.label}</button>)}</div>
                   <div className="muted">Opens for 5 minutes. Each open is recorded.</div>
                 </>
               )}

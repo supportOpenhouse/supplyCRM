@@ -256,6 +256,14 @@ def test_list_endpoint():
         r = client.get("/api/units", headers=h).get_json()
         assert [i["id"] for i in r["items"]] == ["B", "C", "A", "D", "G"], [i["id"] for i in r["items"]]
         assert [i["id"] for i in client.get("/api/units?sort=bogus", headers=h).get_json()["items"]] == ["B", "C", "A", "D", "G"]
+        # the table's own columns sort as the old list did: Next date puts blanks last going up; Society sorts on the name its cell shows
+        order = lambda sort: [i["id"] for i in client.get(f"/api/units?sort={sort}", headers=h).get_json()["items"]]
+        flats[1]["follow_up"], flats[3]["follow_up"] = api._today() + timedelta(days=2), api._today() + timedelta(days=1)
+        assert order("follow_up:asc") == ["D", "B", "A", "C", "G"]
+        names = ["3C Lotus Panache", "3C Lotus Boulevard", "alpha", "Beta", "Zeta"]
+        for f, name, forms_name in zip(flats, names, reversed(names)):
+            f["society"], f["tk"]["society"] = name, forms_name          # the Forms spelling can differ from the merged name
+        assert order("society:asc") == ["B", "A", "C", "D", "G"]
         assert r["tiles"]["partial"] == 1 == client.get("/api/units?status=Visit Scheduled", headers=h).get_json()["tiles"]["partial"]
         assert [i["id"] for i in client.get("/api/units?only=partial", headers=h).get_json()["items"]] == ["C"]
         flats[2]["follow_up"] = flats[3]["follow_up"] = api._today() - timedelta(days=5)

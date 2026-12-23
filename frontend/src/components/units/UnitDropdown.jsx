@@ -133,7 +133,7 @@ function Visit({ u }) {
       {r && (r.video_link || r.photos.length > 0) && (
         <div className="ud-links">
           {r.video_link && <a className="city-chip" href={r.video_link} target="_blank" rel="noreferrer">▶ Video/Photos</a>}
-          {r.photos.map((p) => <a key={p.label} className="city-chip" href={p.url} target="_blank" rel="noreferrer">{p.label}</a>)}
+          {r.photos.map((p, i) => <a key={i} className="city-chip" href={p.url} target="_blank" rel="noreferrer">{p.label}</a>)}
         </div>
       )}
       {!r?.photos?.length && <p className="ud-remarks muted">Visit not completed — no images available</p>}
@@ -144,29 +144,30 @@ function Visit({ u }) {
 }
 
 // What drops down under a flat in the Supply Tracker list: the lead, plus the Supply Closure Tracker's edits.
-// The edits live only here; the unit page is read-only. The tool row (Status, Followup Date) sits in one place on every tab.
+// The edits live only here; the unit page is read-only. The tool row (Status, Followup Date, Open full page) sits in one place on every tab.
 export default function UnitDropdown({ id, onChange }) {
   const { data: u, error, reload } = useGet(`/api/units/${encodeURIComponent(id)}`, true);
   const [tab, setTab] = useState('timeline');
   const [kind, setKind] = useState('all');                  // the Timeline filter
   const visit = u?.linked?.visit;                          // the flat's current Forms record
   const forms = !!visit && !visit.startsWith('LEGACY-');   // the Tracker shows Mails / Seller App on non-legacy rows only
-  // read when the row opens (the Tracker does too); the tab hides only when the answer says there is no mail thread
+  // both read when the row opens (the Tracker does too): the notes thread (its count is on the tab), and the mails, whose tab
+  // shows only when the answer has a mail thread
+  const notes = useGet(`/api/notes/${encodeURIComponent(id)}`, true);
   const mails = useGet(forms ? `/api/boxes/${encodeURIComponent(id)}/mails` : null, true);
   if (!u || error) return <PageState error={error} label="Loading the lead" />;
   const changed = () => { reload(); onChange?.(); };        // an edit: the lead and the list read again
   const count = (k) => u.activity.filter((e) => e.kind === k).length;
   const TABS = [
     ['timeline', 'Timeline'], ['details', 'Lead details'], ['qual', 'Qualification'], ['calls', 'Call trail', count('call')], ['society', 'Society & pricing'],
-    ...(u.visits.length ? [['visit', 'Visit report']] : []), ['notes', 'Notes'],
+    ...(u.visits.length ? [['visit', 'Visit report']] : []), ['notes', 'Notes', notes.data?.notes.length || null],   // the Tracker's "Notes {n}"
     ...(visit ? [['edits', 'Closure edits']] : []), ...(forms ? [['seller', 'Seller App']] : []),
-    ...(mails.error || mails.data?.has_mail_thread ? [['mails', 'Mails', mails.data?.messages.length || null]] : []),   // last: it appears after the read, so nothing moves
+    ...(mails.error || mails.data?.has_mail_thread ? [['mails', 'Mails', mails.data?.messages.length || null]] : []),   // last: it appears after its read, and no other tab moves
   ];
   return (
     <div className="ud">
-      <div className="ud-head ud-tabs">
+      <div className="ud-head">
         <Pills label="Lead sections" items={TABS} value={tab} onPick={(k) => { if (k !== tab) setKind('all'); setTab(k); }} />
-        <Link className="btn-link" to={`/units/${u.id}`}>Open full page</Link>
       </div>
       <div className={tab === 'timeline' ? 'ud-head' : 'ud-head ud-head-end'}>
         {tab === 'timeline' && <Pills label="Filter timeline" value={kind} onPick={setKind} items={[['all', 'ALL', u.activity.length], ['call', 'Calls', count('call')], ['note', 'Comments', count('note')], ['stage', 'Stages & updates', count('stage')]]} />}
@@ -174,6 +175,7 @@ export default function UnitDropdown({ id, onChange }) {
           <StatusField id={u.id} onChange={changed} />
           <label className="muted">Followup Date <FollowUp id={u.id} onChange={changed} /></label>
         </div>
+        <Link className="btn-link" to={`/units/${u.id}`}>Open full page</Link>
       </div>
       {tab === 'timeline' && <Events items={kind === 'all' ? u.activity : u.activity.filter((e) => e.kind === kind)} empty="Nothing here yet." />}
       {tab === 'details' && <Details u={u} />}
@@ -181,7 +183,7 @@ export default function UnitDropdown({ id, onChange }) {
       {tab === 'calls' && <Calls u={u} />}
       {tab === 'society' && <Society u={u} />}
       {tab === 'visit' && <Visit u={u} />}
-      {tab === 'notes' && <Notes id={u.id} onChange={changed} />}
+      {tab === 'notes' && <Notes id={u.id} data={notes.data} error={notes.error} reload={notes.reload} onChange={changed} />}
       {tab === 'edits' && <FieldEdits id={u.id} onChange={changed} />}
       {tab === 'seller' && <SellerAppBox id={u.id} />}
       {tab === 'mails' && <Mails data={mails.data} error={mails.error} />}

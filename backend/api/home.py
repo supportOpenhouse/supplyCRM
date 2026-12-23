@@ -10,8 +10,8 @@ from .units import BLANK, OPEN_STATUSES, _data, _filter, _mine, _today
 
 bp = Blueprint("home", __name__, url_prefix="/api/home")
 
-# key → (page, its filters). The page opens with exactly these filters. The open-flats items name the open statuses (the Supply
-# Tracker's ten tabs), which is also what it lists when no status is picked.
+# key → (page, its filters). The page opens with exactly these filters. The Supply Tracker lists every supply flat when no status
+# is picked (ALL), so the open-flats items name the open statuses (its ten tabs) themselves.
 ATTENTION = {
     "follow_ups": ("units", {"only": "overdue"}),
     "negotiation": ("units", {"status": "Followup|Negotiation", "age": "30"}),

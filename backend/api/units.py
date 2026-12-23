@@ -274,25 +274,30 @@ def _tracker_key(v):
     return (1, 0, float(m.group(1))) if m else (1, 1, s)
 
 
-# sort key → the cell it sorts (the Tracker's sortable columns)
-_SORTS = {k: (lambda u, k=k: u["tk"][k]) for k in ("uid", "society", "city", "locality", "tower", "unit", "config", "ask", "area",
+# sort key → the cell it sorts, through _tracker_key (the Tracker's sortable columns)
+_SORTS = {k: (lambda u, k=k: u["tk"][k]) for k in ("uid", "city", "locality", "tower", "unit", "config", "area",
                                                  "floor", "source", "cp_name", "seller", "phone", "poc", "brokerage", "starred")}
 # date columns sort as dates (a LEGACY row's text date is parsed the way the Tracker's new Date() would)
 _SORTS.update({k: (lambda u, k=k: svc._when(u["tk"][k]) if isinstance(u["tk"][k], str) else u["tk"][k]) for k in ("date_added", "key_handover")})
-# the Supply CRM table's own columns: status (tab order), time in stage, OH price, next date (follow-up, or the visit while one is booked)
-_SORTS.update({
-    "status": lambda u: TABS.index(u["status"]) if u["status"] in TABS else len(TABS),
-    "stage_at": lambda u: u["stage_at"], "oh_price": lambda u: u["oh_price"],
-    "follow_up": lambda u: u["follow_up"] or (u["visit_date"] if _visit_open(u) else None),
-})
+_SORTS["status"] = lambda u: TABS.index(u["status"]) if u["status"] in TABS else len(TABS)    # tab order
+# The Supply CRM table's own columns sort as the old Units list did: on the values their cells show, not through _tracker_key.
+# Blanks go last going up (Ask / OH price: blank = 0). Next date = the follow-up, or the visit while one is booked.
+_PLAIN = {
+    "society": lambda u: (u["society"] or "").lower(),
+    "stage_at": lambda u: u["stage_at"] or datetime.max.replace(tzinfo=timezone.utc),
+    "ask": lambda u: u["ask"] or 0,
+    "oh_price": lambda u: u["oh_price"] or 0,
+    "follow_up": lambda u: u["follow_up"] or (u["visit_date"] if _visit_open(u) else None) or date.max,
+}
 
 
 def _sorted(units):
     """Default = In stage, newest first (the old Units list)."""
     key, _, direction = (request.args.get("sort") or "stage_at:desc").partition(":")
-    if key not in _SORTS:
+    if key not in _SORTS and key not in _PLAIN:
         key, direction = "stage_at", "desc"
-    return sorted(units, key=lambda u: _tracker_key(_SORTS[key](u)), reverse=direction == "desc")
+    by = _PLAIN.get(key) or (lambda u: _tracker_key(_SORTS[key](u)))
+    return sorted(units, key=by, reverse=direction == "desc")
 
 
 @bp.before_request
