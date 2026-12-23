@@ -284,11 +284,19 @@ def test_list_endpoint():
 
 
 def test_default_order():
-    """The list's default order (user, Dec 23): OH IDs ascending, prefix A-Z then number; LEGACY-* IDs after every OH ID."""
+    """List order (user, Dec 23): by default OH IDs ascending (prefix A-Z, then the number as a number); in EVERY sort the
+    LEGACY-* rows come after all OH rows (a legacy row has no stage date, which used to float it to the top of In stage)."""
+    from flask import Flask
     from backend.api import units as api
     ids = ["LEGACY-0010", "OHND1001", "OHGD10000", "LEGACY-0002", "OHGHC1095", "OHGD999", "OHGC2001"]
-    assert sorted(ids, key=lambda i: api._PLAIN["id"]({"id": i})) == [
-        "OHGC2001", "OHGD999", "OHGD10000", "OHGHC1095", "OHND1001", "LEGACY-0002", "LEGACY-0010"]
+    flats = [{"id": i, "stage_at": None if i.startswith("LEGACY-") else NOW - timedelta(days=k)} for k, i in enumerate(ids)]
+    def order(q):
+        with Flask(__name__).test_request_context(q):
+            return [u["id"] for u in api._sorted(flats)]
+    assert order("/") == ["OHGC2001", "OHGD999", "OHGD10000", "OHGHC1095", "OHND1001", "LEGACY-0002", "LEGACY-0010"]
+    assert order("/?sort=bogus") == order("/")
+    assert order("/?sort=stage_at:desc") == ["OHND1001", "OHGD10000", "OHGHC1095", "OHGD999", "OHGC2001", "LEGACY-0010", "LEGACY-0002"]
+    assert order("/?sort=stage_at:asc")[-2:] == ["LEGACY-0010", "LEGACY-0002"] and order("/?sort=id:desc")[-2:] == ["LEGACY-0010", "LEGACY-0002"]
 
 
 def test_detail_without_forms_row():

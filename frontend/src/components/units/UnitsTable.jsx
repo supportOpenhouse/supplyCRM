@@ -81,7 +81,7 @@ export default function UnitsTable({ items, sort, onSort, onChange, empty = 'No 
               </td>
               <td><SlideText><Sources u={u} /></SlideText></td>
               <td><Status u={u} /></td>
-              <td className="inv-td-muted">{u.days}d</td>
+              <td className="inv-td-muted">{u.stage_at ? `${u.days}d` : '—'}</td>
               <td className={u.tk.poc ? '' : 'inv-td-muted'}><SlideText>{u.tk.poc || '—'}</SlideText></td>
               <td className="inv-td-num">{formatPrice(u.ask)}</td>
               <td className="inv-td-num"><OhPrice u={u} /></td>
