@@ -290,7 +290,7 @@ def test_log_created_at_is_ist_default():
 
 ---
 
-## Phases 1–4: milestones
+## Phases 1–5: milestones
 
 Each phase gets its own detailed plan (same format) when it starts. Its tasks use the Phase 0 interfaces: `people`, `access`, `writes`, `jobs`, `senders`, `supplycrm_changes`. Spec sections are in `docs/supply-merge-our-plan.md`.
 
@@ -333,3 +333,13 @@ Each phase gets its own detailed plan (same format) when it starts. Its tasks us
 3. **External visit API** at the same paths and key. 'CP Listing' is stored as CP.
 4. **Admin panel:** edit (with its cancel path), replicate (reset `cancel_reason`), add society, user admin. Pre-token cancel links to TMD's own deal page.
 5. **Each Forms page closes (403) the day ours opens.** Forms' service stays up until Direct and CP call our external API.
+
+### Phase 5: Roles and portal access (after Phases 1–4; released last)
+**Why:** today a person's rights come from whichever old table they are in, and only Direct admins are Supply CRM admins (`people.is_admin`, user, Dec 23); Tracker, Forms and CP admins sign in as members. Once every portal lives here, each person needs one set of roles saying which portals (modules) they can open and what they may do in each (user, Dec 23).
+**Needs first:** Phases 1–4 live; D1 (master user table).
+1. **Role model:** a role per module, not one global admin. Modules = the old portals plus ours: Direct (leads, telephony), CP (submissions, partners), Tracker (closure, approvals), Forms (visit / token / AMA / handover forms), Supply CRM (home, units, analytics, payouts, logs, match review). Levels per module: none / view / member (own scope) / manager (team or cities) / admin. Example: Tracker admin + Direct none.
+2. **New role "view all":** sees every flat and page of a module, changes nothing (leadership, audit). Also a global "view all" across modules.
+3. **Storage:** one `supplycrm_roles` table (person email × module × level, plus scope fields where a level needs them), in the Direct app DB like the other `supplycrm_*` tables. First fill = what each person has today in each old table (a one-off script, compared with the old apps before switching).
+4. **Code:** `people.who` returns the roles; `access.PAGES` maps each page to a module + minimum level; every write checks the module's level (view-only can't write). `people.is_admin` (Direct admins only until then) goes away.
+5. **Users page:** admins of each module grant and remove that module's roles; every change logged.
+6. **Release:** one switch-over after Phases 1–4, with a list of every person's old vs new access for Sahaj to approve first.

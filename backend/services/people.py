@@ -45,5 +45,6 @@ def who(email: str) -> dict | None:
 
 
 def is_admin(p: dict) -> bool:
-    """Direct admin, Tracker admin, or Forms admin / super. A CP admin is NOT a Supply CRM admin."""
-    return bool((p["direct"] and p["direct"]["role"] == "admin") or (p["tracker"] and p["tracker"]["role"] == "admin") or (p["forms"] and p["forms"]["is_admin"]))
+    """Direct Inventory admins only, until Phase 5 gives each portal its own roles (user, Dec 23).
+    Tracker, Forms and CP admins are members here: a Tracker admin is not a Direct admin."""
+    return bool(p["direct"] and p["direct"]["role"] == "admin")

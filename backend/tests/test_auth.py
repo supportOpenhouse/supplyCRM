@@ -69,10 +69,11 @@ def test_member_is_403_on_admin_routes():
     assert client.get("/t/admin", headers=bearer(tok)).status_code == 403
     me = client.get("/api/auth/me", headers=bearer(tok)).get_json()["user"]
     assert me["role"] == "member", me
-    seed_forms_user("d@openhouse.in", is_admin=True)  # Forms admin, no Direct row
+    seed_forms_user("d@openhouse.in", is_admin=True)  # Forms admin, no Direct row: a member here
     tok = auth._issue_jwt({"email": "d@openhouse.in", "name": "D"})
-    assert client.get("/t/admin", headers=bearer(tok)).get_data(as_text=True) == "yes"
-    assert client.get("/api/auth/me", headers=bearer(tok)).get_json()["user"]["id"] is None
+    assert client.get("/t/admin", headers=bearer(tok)).status_code == 403
+    me = client.get("/api/auth/me", headers=bearer(tok)).get_json()["user"]
+    assert me["id"] is None and me["role"] == "member", me
 
 
 NO_ACCESS = "No Supply CRM access for this email. CP staff: ask an admin to add your email to the CP portal."
@@ -109,7 +110,7 @@ def test_google_login_admin():
     r = google_as("FA@openhouse.in")
     assert r.status_code == 200, r.get_json()
     body = r.get_json()
-    assert body["user"] == {"id": None, "email": "fa@openhouse.in", "name": "Forms Admin", "role": "admin", "cities": [], "pages": sorted(access.PAGES)}, body
+    assert body["user"]["role"] == "member" and "payouts" not in body["user"]["pages"], body  # Forms admin is not a Supply CRM admin
     assert client.get("/api/auth/me", headers=bearer(body["token"])).status_code == 200
     row = one("direct", "SELECT actor_user_id, actor_email, entity_id FROM activity_log WHERE action = 'login'")
     assert row == {"actor_user_id": None, "actor_email": "fa@openhouse.in", "entity_id": "fa@openhouse.in"}, row

@@ -284,6 +284,11 @@ Each phase: build → test on the throwaway DB → compare on live data (read on
 
 ---
 
+### Phase 5: Roles and portal access (released after Phases 1–4)
+Until then rights come from each old app's table, and only Direct admins are Supply CRM admins (Tracker, Forms and CP admins sign in as members). At the end every person gets roles **per portal** (Direct, CP, Tracker, Forms, Supply CRM): none / view / member / manager / admin, plus a **"view all"** role (sees everything, changes nothing). A Tracker admin is not a Direct admin. Stored once in `supplycrm_roles`, filled from today's tables, released in one switch-over after Sahaj approves an old-vs-new access list (user, Dec 23). Build steps: build plan, Phase 5.
+
+---
+
 ## 4. Do now, whatever the order
 
 | What | Why |
@@ -305,7 +310,7 @@ Each phase: build → test on the throwaway DB → compare on live data (read on
 
 | # | Decision | Blocks | Suggestion |
 |---|---|---|---|
-| D1 | Which user table is the master; who may sign in to Supply CRM | Final user merge (Phase 0 can start with each app's own table) | Properties `users` (it already holds phone, team, Google tokens and is read by TMD). Direct `users` rows stay, ids unchanged |
+| D1 | Which user table is the master; who may sign in to Supply CRM | Final user merge and Phase 5 roles (Phase 0 can start with each app's own table) | Properties `users` (it already holds phone, team, Google tokens and is read by TMD). Direct `users` rows stay, ids unchanged |
 | D2 | Token approval moves into Supply CRM | Phase 1, step 8 | Yes, with the fixes in section 1 |
 | D3 | CP partners' app: move or keep | Phase 3 scope | Keep the PWA for now |
 | D4 | Gmail and Calendar from people's own accounts | Phase 4 | Forms' Google client (id + secret) for any login that stores refresh tokens |

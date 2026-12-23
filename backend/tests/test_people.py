@@ -56,7 +56,7 @@ def test_cp_kinds_and_tracker():
     p = people.who("d@openhouse.in")
     assert p["tracker"] == {"role": "admin"} and p["cp"] == {"kind": "admin", "id": a["id"], "role": "admin"}, p
     assert p["direct"] is None and p["forms"] is None and p["name"] == "Dee"
-    assert people.is_admin(p)  # tracker admin
+    assert not people.is_admin(p)  # a Tracker admin is not a Supply CRM admin
     throwaway.reset()
     r = seed_rm("e@openhouse.in", is_manager=True)
     p = people.who("e@openhouse.in")
@@ -72,9 +72,9 @@ def test_admin_flags_and_duplicates():
     assert people.is_admin(people.who("g@openhouse.in"))
     seed_forms_user("h@openhouse.in", is_super=True)
     p = people.who("h@openhouse.in")
-    assert p["forms"]["is_admin"] and people.is_admin(p)
+    assert p["forms"]["is_admin"] and not people.is_admin(p)  # Forms super is not a Supply CRM admin
     seed_forms_user("i@openhouse.in", is_admin=True, is_manager=True, is_top_manager=True)
-    assert people.is_admin(people.who("i@openhouse.in"))
+    assert not people.is_admin(people.who("i@openhouse.in"))
     # two RMs, same email: the inactive one is ignored, then lowest id wins
     seed_rm("j@openhouse.in", name="Old", phone="1", is_active=False)
     second = seed_rm("j@openhouse.in", name="Two", phone="2", city="x")
