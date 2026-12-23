@@ -5,6 +5,7 @@ from datetime import date, datetime, timedelta, timezone
 from psycopg2.extras import Json
 
 from backend.api import auth
+from backend.api import units as units_api
 from backend.app import create_app
 from backend.services import access
 from backend.tests import throwaway
@@ -99,12 +100,12 @@ def test_admin_sees_all_and_pages():
     assert access.sees(a, flat(direct={"assigned_rm_ids": []})) and access.sees(a, {"city": "X", "records": []})
     assert all(access.can(a, p) for p in access.PAGES)
     rm = person(direct={"id": 7, "role": "rm", "cities": []})
-    assert {p for p in access.PAGES if access.can(rm, p)} == {"home", "units", "pipeline", "visits", "price_checks"}
+    assert {p for p in access.PAGES if access.can(rm, p)} == {"home", "units", "visits", "price_checks"}
     for mgr in (person(direct={"id": 7, "role": "manager", "cities": []}), person(forms={"name": "M", "managed_team": [], "is_top_manager": True}),
                 person(tracker={"role": "manager"}), person(cp={"kind": "rm", "id": 1, "role": "manager", "city": None})):
         assert access.can(mgr, "performance") and not access.can(mgr, "payouts") and not access.can(mgr, "logs"), mgr
     assert not access.can(rm, "performance")
-    assert set(access.PAGES) == {"home", "units", "pipeline", "visits", "price_checks", "performance", "analytics", "approvals", "payouts",
+    assert set(access.PAGES) == {"home", "units", "visits", "price_checks", "performance", "analytics", "approvals", "payouts",
                                  "partners", "match_review", "logs", "team"}
 
 
@@ -179,30 +180,29 @@ def test_every_list_matches_its_scope():
     owned = seed_world()
     refresh_flats()
     from backend.services import people
-    stages = "|".join(["New", "Contacted", "Qualified", "Visit scheduled", "Visit done", "Negotiation", "Token", "AMA", "Handover", "Listed", "Future prospect", "Lost"])
     for email, refs in owned.items():
         H.clear(); H.update(bearer_for(email))
         p = people.who(email)
         team = access.cp_team(p)
         me = client.get("/api/auth/me", headers=H).get_json()["user"]
         manager = email == "boss@openhouse.in"
-        assert me["pages"] == sorted(["home", "units", "pipeline", "visits", "price_checks", *(["performance"] if manager else [])]), me
+        assert me["pages"] == sorted(["home", "units", "visits", "price_checks", *(["performance"] if manager else [])]), me
         assert client.get("/api/payouts", headers=H).status_code == 403
-        first, rows = all_pages(f"/api/units?stage={stages}")
+        first, rows = all_pages("/api/units?sort=uid:asc")        # no status picked = the open flats (all of these are open)
         got = {row["id"] for row in rows}
         assert first["total"] == len(rows), (email, first["total"], len(rows))
-        assert sum(b["count"] for b in first["stages"]) == len(rows), first["stages"]
+        assert sum(first["statuses"].values()) == len(rows) == first["visible"], first["statuses"]
         detail = [client.get(f"/api/units/{i}", headers=H) for i in got]
         assert all(r.status_code == 200 for r in detail)
         assert all(access.sees(p, _flat_of(i), cp_team=team) for i in got)
-        assert {rec for d in detail for rec in _refs(d.get_json()["id"])} >= refs, (email, got, refs)
-        assert {r for i in got for r in _refs(i)} == refs, (email, got)
+        listed = {r for r in refs if units_api.supply(_flat_of(r))}     # the Supply Tracker lists supply flats only
+        assert {rec for d in detail for rec in _refs(d.get_json()["id"])} >= listed, (email, got, listed)
+        assert {r for i in got for r in _refs(i)} == listed, (email, got)
         for other in EVERY_REF - refs:
             assert client.get(f"/api/units/{other}", headers=H).status_code == 404, (email, other)
-        csv_rows = client.get(f"/api/units/export.csv?stage={stages}", headers=H).get_data(as_text=True).strip().splitlines()[1:]
-        assert len(csv_rows) == len(rows), (email, len(csv_rows))
+        assert client.get("/api/units/export.csv", headers=H).status_code == 403      # the Tracker's CSV is for admins only
         opts = client.get("/api/units/options", headers=H).get_json()
-        assert set(opts["owners"]) <= {r["owner"] for r in rows}, opts
+        assert set(opts["pocs"]) <= {r["poc"] for r in rows}, opts
         vfirst, vrows = all_pages("/api/visits?range=all&status=scheduled|done|overdue|cancelled|today")
         assert vfirst["total"] == len(vrows) and all(v["id"] in got for v in vrows), (email, vrows)
         home = client.get("/api/home", headers=H).get_json()
@@ -231,9 +231,8 @@ def test_manager_performance_is_scoped():
     H.clear(); H.update(bearer_for("mgr@openhouse.in"))
     perf = client.get("/api/performance", headers=H).get_json()
     assert {r["name"] for r in perf["people"]} == {"Direct Rm", "Other Rm"}, perf["people"]   # no CP or Forms people from Gurgaon
-    first, rows = all_pages("/api/units?stage=Qualified")
-    assert {r["id"] for r in rows} == {"OHD0", "OHD2"}, rows       # both Noida Direct leads, nobody's Gurgaon
-    assert first["total"] == 2
+    first, rows = all_pages("/api/units?sort=uid:asc")
+    assert rows == [] and first["total"] == 0, rows                 # Direct-only leads aren't supply flats: not on the Supply Tracker
 
 
 def test_refresh_is_admin_only():
@@ -256,8 +255,10 @@ def test_admin_sees_everything():
     refresh_flats()
     H.clear(); H.update(bearer_for("ad@openhouse.in"))
     from backend.api import units as api_units
-    first, rows = all_pages("/api/units?stage=New|Qualified|Visit scheduled|Visit done")
-    assert first["total"] == len(rows) == len(api_units._data()["units"])
+    first, rows = all_pages("/api/units?sort=uid:asc")
+    assert first["total"] == len(rows) == sum(map(units_api.supply, api_units._data()["units"]))   # every supply flat
+    csv_rows = client.get("/api/units/export.csv?sort=uid:asc", headers=H).get_data(as_text=True).strip().splitlines()[1:]
+    assert len(csv_rows) == len(rows), len(csv_rows)
     me = client.get("/api/auth/me", headers=H).get_json()["user"]
     assert me["pages"] == sorted(access.PAGES)
     assert client.get("/api/approvals", headers=H).status_code == 200          # payouts needs TMD, which tests can't reach

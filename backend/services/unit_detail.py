@@ -20,7 +20,7 @@ STEPS = (("Form 3", "Token request", "token_submitted_at"), ("Form 4", "Deal ter
          ("Form 7", "Listing details", "listing_submitted_at"), ("Form 9", "Key handover", "final_submitted_at"))
 REPORT = ("bathrooms", "balconies", "balcony_details", "extra_area", "gas_pipeline", "parking", "furnishing", "furnishing_details", "total_lifts",
           "total_floors_tower", "total_flats_floor", "exit_facing", "carpet_area", "visit_remarks", "video_link")
-PHOTOS = (("Exit compass", "exit_compass_image"), ("Parking", "parking_image"), ("Lift panel", "lift_panel_image"))
+PHOTOS = (("Exit Compass", "exit_compass_image"), ("Parking", "parking_image"), ("Lift Panel", "lift_panel_image"))   # the Tracker's captions
 DIRECT_ACTIONS = ("create", "stage_change", "bulk_stage_change", "visit_scheduled", "visit_cancelled", "visit_rescheduled",
                   "auto_assign", "assigned_rms", "relisted", "recreated")
 
@@ -132,10 +132,12 @@ def _forms_events(uids):
 
 
 def _form(uid):
-    """The flat's Forms record: what the field exec filled in (once the visit is done) and the closure (once a token is asked for)."""
+    """The flat's Forms record: what the field exec filled in (once the visit is done) and the closure (once a token is asked for).
+    None for a LEGACY-* row (the old sheet's flats aren't in properties)."""
     cols = ", ".join((*TERMS, *(s[2] for s in STEPS), *REPORT, *(c for _, c in PHOTOS), "token_approval", "token_approval_by", "token_approval_at",
                       "seller_location", "seller_residential_status", "visit_submitted_at"))
-    return _query(get_props_conn, f"SELECT {cols} FROM properties WHERE uid = %s", (uid,))[0]
+    rows = _query(get_props_conn, f"SELECT {cols} FROM properties WHERE uid = %s", (uid,))
+    return rows[0] if rows else None
 
 
 def _closure(uid, r):
@@ -196,7 +198,7 @@ def load(u: dict, raw: dict, owner_phone) -> dict:
         # Each source with the visits booked from it; the current link first (units.linked_source).
         "sources": sorted(({**{k: r.get(k) for k in keep}, "visits": [f["ref"] for f in recs if f["kind"] == "F" and f["lead_id"] == r["ref"]]}
                            for r in recs if r["kind"] != "F"), key=lambda r: r["ref"] != (u["linked"] or {}).get("ref")),
-        "visits": [{k: r.get(k) for k in ("ref", "visit_date", "visit_time", "field_exec", "owner", "stage", "detail")}
+        "visits": [{k: r.get(k) for k in ("ref", "visit_date", "visit_time", "field_exec", "owner", "stage", "detail", "status")}
                    for r in reversed(recs) if r["kind"] == "F"],
         "closure": _closure(main, form), "report": _report(main, form),
         "seller_lives": " · ".join(x for x in (form["seller_location"], form["seller_residential_status"]) if x) if form else None,

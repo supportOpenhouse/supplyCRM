@@ -23,7 +23,7 @@ export default function CpBehaviour({ data }) {
 
   const funnel = inCity(data.funnel);
   const months = inCity(data.months);
-  const cityName = city === 'All' ? 'all cities' : city;
+  const cityName = city === 'All' ? 'ALL' : city;
 
   return (
     <>
@@ -46,7 +46,7 @@ export default function CpBehaviour({ data }) {
 
       <div className="an-filters an-sticky">
         <SlideTabs className="city-tabs">
-          {CITIES.map((c) => <button key={c} type="button" className={`tab ${city === c ? 'tab-active' : ''}`} onClick={() => setCity(c)}>{c === 'All' ? 'All cities' : c}</button>)}
+          {CITIES.map((c) => <button key={c} type="button" className={`tab ${city === c ? 'tab-active' : ''}`} onClick={() => setCity(c)}>{c === 'All' ? 'ALL' : c}</button>)}
         </SlideTabs>
         <nav className="an-jump">
           {SECTIONS.map(([id, l]) => <a key={id} href={`#${id}`} className="pill">{l}</a>)}
@@ -161,7 +161,7 @@ export default function CpBehaviour({ data }) {
             ]} />
           </div>
           <div>
-            <h4 className="an-h4">Current status → counted as (all cities)</h4>
+            <h4 className="an-h4">Current status → counted as (ALL)</h4>
             <Table rows={data.mapping} cols={[
               { key: 'status', label: 'Current status' }, { key: 'reason', label: 'Reason', fmt: (v) => v || '—' },
               { key: 'n', label: 'Units', fmt: fmtN }, { key: 'counted_as', label: 'At least' },

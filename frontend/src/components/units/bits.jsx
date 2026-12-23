@@ -1,4 +1,4 @@
-// Small pieces shared by Pipeline, Units and the Unit page. Classes are the portal's own.
+// Small pieces shared by Units and the Unit page. Classes are the portal's own.
 import { IconCheck } from '../icons.jsx';
 import SlideText, { slideOnHover } from '../SlideText.jsx';
 import { STAGE_DOT_COLOR as DOT } from '../../utils/format.js';
@@ -9,6 +9,14 @@ export const STAGE_COLOR = {
   'Visit done': DOT.visit_completed, Negotiation: DOT.pipeline, Token: DOT.token_to_ama, AMA: DOT.active,
   Handover: DOT.onboarded, Listed: DOT.onboarded, 'Future prospect': DOT.visit_cancelled, Lost: DOT.rejected,
 };
+
+// The Supply Tracker's statuses on the same palette (each through the CRM stage it maps to; services/units.py FORMS_STAGE).
+const STATUS_STAGE = {
+  'Visit Scheduled': 'Visit scheduled', 'Visit Completed': 'Visit done', Followup: 'Negotiation', Negotiation: 'Negotiation',
+  'Token Requested': 'Token', 'Token Transferred': 'Token', 'AMA Req': 'AMA', 'AMA Signed': 'AMA', 'Key Handover': 'Handover', Listed: 'Listed',
+  'Future Prospect': 'Future prospect',
+};
+export const statusColor = (s) => (s ? STAGE_COLOR[STATUS_STAGE[s] || 'Lost'] : DOT.lead);
 
 export const flatName = (u) => (u.partial ? 'Unit not known' : `${u.tower}-${u.unit}`);
 

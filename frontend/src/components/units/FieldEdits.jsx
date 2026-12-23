@@ -1,12 +1,27 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client.js';
-import { formatDateRel, formatDateShort } from '../../utils/format.js';
+import { formatDateShort } from '../../utils/format.js';
 import useGet from '../../utils/useGet.js';
+import PageState from '../PageState.jsx';
 
 const WAIT = 800;   // the Tracker's debounce
 const num = (v) => parseFloat(v);
 const multiplier = (a, b) => (Number.isFinite(num(a)) && Number.isFinite(num(b)) ? String(Math.round(num(a) * num(b) * 100) / 100) : '');
 const Row = ({ label, children }) => <div className="field-row"><span className="field-lbl">{label}</span><span className="field-val">{children || '—'}</span></div>;
+
+// The Tracker's timeAgo (helpers.js), for when the pricing comments were last changed.
+function timeAgo(iso) {
+  const secs = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
+  if (!Number.isFinite(secs)) return '';
+  if (secs < 60) return 'just now';
+  const ago = (n, unit) => `${n} ${unit}${n === 1 ? '' : 's'} ago`;
+  const mins = Math.floor(secs / 60);
+  if (mins < 60) return ago(mins, 'min');
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return ago(hrs, 'hr');
+  const days = Math.floor(hrs / 24);
+  return days < 7 ? ago(days, 'day') : ago(Math.floor(days / 7), 'week');
+}
 
 // One field saved through PUT /api/tracker/<id>/<field>.
 function useSave(id, field, onChange) {
@@ -14,9 +29,9 @@ function useSave(id, field, onChange) {
 }
 
 // Text typed into a box; sent 800 ms after the last key, or when the box goes away.
-function Typed({ id, field, value, label, onChange, onType, area }) {
+function Typed({ id, field, value, label, onType, area }) {
   const [text, setText] = useState(value || '');
-  const save = useSave(id, field, onChange);
+  const save = useSave(id, field);
   const timer = useRef(null);
   const last = useRef(null);
   const send = (v) => { clearTimeout(timer.current); last.current = null; save(v); };
@@ -33,8 +48,8 @@ function PocPick({ id, value, onChange }) {
   if (!data) return value || '—';
   const options = [...new Set([...(value ? [value] : []), ...data])].sort((a, b) => a.localeCompare(b));
   return (
-    <select aria-label="POC" value={now} onChange={(e) => { if (e.target.value) { const was = now; setNow(e.target.value); save(e.target.value).then((ok) => { if (!ok) setNow(was); }); } }}>
-      {!now && <option value="">Choose a POC</option>}
+    <select aria-label="Change POC" value={now} onChange={(e) => { if (e.target.value) { const was = now; setNow(e.target.value); save(e.target.value).then((ok) => { if (!ok) setNow(was); }); } }}>
+      {!now && <option value="">— Select —</option>}
       {options.map((n) => <option key={n} value={n}>{n}</option>)}
     </select>
   );
@@ -66,36 +81,37 @@ export function StatusField({ id, onChange }) {
   return <label className="muted">Status <StatusPick id={id} data={data} reload={reload} onChange={onChange} /></label>;
 }
 
-// The Supply Closure Tracker's single-field edits. Each box is an input only where the server says `can`; else plain text.
+// The Supply Closure Tracker's single-field edits, shown as the Supply Tracker dropdown's Closure edits tab (Status is in the
+// dropdown's tool row). A field is an input only where the server says `can`, else plain text. onChange refreshes the list, for POC and ★ only.
 export default function FieldEdits({ id, onChange }) {
-  const { data, reload } = useGet(`/api/tracker/${encodeURIComponent(id)}`, true);
+  const { data, error } = useGet(`/api/tracker/${encodeURIComponent(id)}`, true);
   const [star, setStar] = useState(null);
   const [scores, setScores] = useState({});
   const save = useSave(id, 'is_high_priority', onChange);
-  const ago = data?.pricing_comments_at ? formatDateRel(data.pricing_comments_at) : null;
-  if (!data || !data.linked) return null;       // no Forms record: nothing to edit
+  if (!data || error) return <PageState error={error} label="Loading the edits" />;
+  if (!data.linked) return null;       // no Forms record: nothing to edit
   const { values: v, can } = data;
+  const ago = data.pricing_comments_at ? timeAgo(data.pricing_comments_at) : null;
   const starred = star ?? v.is_high_priority;
   const score = (f) => scores[f] ?? v[f] ?? '';
-  const typed = (f, label, area) => (can[f] ? <Typed id={id} field={f} value={v[f]} label={label} onChange={onChange} area={area} /> : v[f]);
+  const typed = (f, label, area) => (can[f] ? <Typed id={id} field={f} value={v[f]} label={label} area={area} /> : v[f]);
   return (
-    <>
-      <Row label="Status"><StatusPick id={id} data={data} reload={reload} onChange={onChange} /></Row>
-      <Row label="POC">{can.assigned_by ? <PocPick id={id} value={v.assigned_by} onChange={onChange} /> : v.assigned_by}</Row>
-      <Row label="Priority">
+    <div className="ud-fields ud-edits">
+      <Row label="Change POC">{can.assigned_by ? <PocPick id={id} value={v.assigned_by} onChange={onChange} /> : v.assigned_by}</Row>
+      <Row label="★ Marked Priority">
         {can.is_high_priority
           ? <button type="button" className="btn-ghost" aria-pressed={starred} onClick={() => { setStar(!starred); save(!starred).then((ok) => { if (!ok) setStar(starred); }); }}>{starred ? '★ Starred' : '☆ Star'}</button>
           : (starred ? '★ Starred' : '')}
       </Row>
-      <Row label="Pricing comments">{typed('pricing_comments', 'Pricing comments', true)}{ago && <span className="muted"> · {ago}</span>}</Row>
-      <Row label="Offer price">{typed('offer_price', 'Offer price')}</Row>
+      <Row label="Pricing Comments">{typed('pricing_comments', 'Pricing Comments', true)}{ago && <span className="muted"> · {ago}</span>}</Row>
+      <Row label="Offer Price">{typed('offer_price', 'Offer Price')}</Row>
       <Row label="Brokerage">{typed('supply_dash_brokerage', 'Brokerage')}</Row>
-      {['property_score', 'price_score'].map((f) => (
-        <Row key={f} label={f === 'property_score' ? 'Property score' : 'Price score'}>
-          {can[f] ? <Typed id={id} field={f} value={v[f]} label={f} onChange={onChange} onType={(t) => setScores((s) => ({ ...s, [f]: t }))} /> : v[f]}
+      {[['property_score', 'Property Score'], ['price_score', 'Price Score']].map(([f, label]) => (
+        <Row key={f} label={label}>
+          {can[f] ? <Typed id={id} field={f} value={v[f]} label={label} onType={(t) => setScores((s) => ({ ...s, [f]: t }))} /> : v[f]}
         </Row>
       ))}
-      <Row label="Deal multiplier">{multiplier(score('property_score'), score('price_score'))}</Row>
-    </>
+      <Row label="Deal Multiplier">{multiplier(score('property_score'), score('price_score'))}</Row>
+    </div>
   );
 }

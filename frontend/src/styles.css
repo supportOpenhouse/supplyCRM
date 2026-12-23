@@ -2217,6 +2217,9 @@ button.cpm-item { width: 100%; text-align: left; font: inherit; color: inherit; 
 .ud-row > td { padding: 14px 16px 18px; background: var(--surface-2); border-bottom: 1px solid var(--hairline); white-space: normal; }
 .ud-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .ud-pills { max-width: 100%; overflow-x: auto; }
+.ud-head > .ud-pills { flex: 0 1 auto; min-width: 0; }
+.ud-tools { display: flex; align-items: flex-end; gap: 12px; flex: none; }
+.ud-head-end { justify-content: flex-end; }
 .ud-pills .tab { flex: none; white-space: nowrap; }
 .ud > .ud-pills { margin-bottom: 12px; }
 .ud-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px 20px; margin-bottom: 12px; }
@@ -2246,3 +2249,44 @@ button.cpm-item { width: 100%; text-align: left; font: inherit; color: inherit; 
 
 /* Mails box (components/units/Boxes.jsx) */
 .bx-mail-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.bx-mails { outline: none; touch-action: pan-y; }
+.bx-mail-nav { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-bottom: 10px; }
+.bx-mail-nav .btn-ghost { min-width: 36px; font-size: 18px; line-height: 1; }
+.bx-mail { border: 1px solid var(--hairline); border-radius: var(--r); background: var(--surface); overflow: hidden; }
+.bx-mail-head { padding: 12px 14px; background: var(--surface-2); border-bottom: 1px solid var(--hairline); display: grid; gap: 4px; }
+.bx-mail > .bx-mail-body { padding: 14px; }
+.bx-mail-foot { padding: 10px 14px; border-top: 1px solid var(--hairline); }
+/* Seller App: papers fit the card (no sideways scroll), chips on one line, files wrap, Upload on its own line */
+.bx-papers { width: 100%; table-layout: fixed; }
+.bx-papers td { vertical-align: top; }
+.bx-papers td:first-child { width: 30%; }
+.bx-papers td:nth-child(2) { width: 132px; }
+.bx-papers .chip { white-space: nowrap; }
+.bx-files { overflow-wrap: anywhere; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.bx-file { flex-basis: 100%; min-width: 0; }
+.bx-file + .bx-file { padding-top: 6px; border-top: 1px dashed var(--hairline); }
+/* steps wrap onto rows instead of scrolling */
+.bx-steps { grid-auto-flow: row; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); overflow: visible; row-gap: 12px; }
+
+/* Supply Tracker list (pages/Units.jsx): the city tabs stay on one line on phones ("All Cities" is two words) */
+.un-bar .city-tabs { max-width: 100%; overflow-x: auto; }
+.un-bar .city-tabs .tab { flex: none; white-space: nowrap; }
+@media (max-width: 420px) { .un-bar .city-tabs .tab { padding: 7px 11px; } }
+
+/* Supply Tracker dropdown: the Tracker's edit tabs (Closure edits, Seller App, Mails) */
+.ud-tabs { flex-wrap: wrap; }
+.ud-tabs > .btn-link { margin-left: auto; }
+.ud-edits .field-row { margin-bottom: 0; }
+.ud h4 { margin: 16px 0 8px; }
+.ud .bx-mail > .bx-mail-body { max-height: 380px; overflow-y: auto; }
+@media (max-width: 768px) {
+  /* the tool row drops under the timeline filter and both controls shrink to fit */
+  .ud-head:has(> .ud-tools) { flex-wrap: wrap; }
+  .ud-tools { flex: 1 1 100%; }
+  .ud-tools label { flex: 1; min-width: 0; }
+  /* each paper's name and status on one line, its files and Upload under them */
+  .ud .bx-papers, .ud .bx-papers tbody { display: block; }
+  .ud .bx-papers tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; border-bottom: 1px solid var(--hairline); }
+  .ud .bx-papers td { width: auto; border: 0; }
+  .ud .bx-papers td.bx-files { grid-column: 1 / -1; padding-top: 0; }
+}

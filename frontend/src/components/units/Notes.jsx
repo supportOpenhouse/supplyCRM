@@ -11,7 +11,7 @@ const day = (d) => new Date(`${d}T00:00:00+05:30`).toLocaleDateString('en-IN', {
 const thumb = (url) => url.replace('/upload/', '/upload/f_auto,q_auto,c_limit,w_600/');
 const MAX = 10 * 1024 * 1024;
 
-// The flat's notes (the Supply Tracker's thread), oldest first. Add box only where the server says `can_post`.
+// The flat's notes (the Supply Closure Tracker's thread, with its words), oldest first. Add box only where the server says `can_post`.
 export default function Notes({ id, onChange }) {
   const { user } = useAuth();
   const { data, error, reload } = useGet(`/api/notes/${encodeURIComponent(id)}`, true);
@@ -21,7 +21,7 @@ export default function Notes({ id, onChange }) {
   const [editing, setEditing] = useState(null);
   const [draft, setDraft] = useState('');
   const picker = useRef(null);
-  if (!data || error) return <PageState error={error} label="Loading the notes" />;
+  if (!data || error) return <PageState error={error} label="Loading…" />;
   const done = () => { reload(); onChange?.(); };
 
   async function upload() {
@@ -54,7 +54,7 @@ export default function Notes({ id, onChange }) {
 
   return (
     <>
-      {data.notes.length === 0 && <div className="empty-state">No notes yet.</div>}
+      {data.notes.length === 0 && <div className="empty-state">No notes yet</div>}
       <ol className="ud-events">
         {data.notes.map((n) => (
           <li key={n.id} className="ud-note">
@@ -85,9 +85,9 @@ export default function Notes({ id, onChange }) {
           <label htmlFor={`note-${id}`}>Add a note</label>
           <textarea id={`note-${id}`} rows={2} value={text} onChange={(e) => setText(e.target.value)} />
           <div className="modal-actions">
-            <button type="button" className="btn-primary" disabled={busy || (!text.trim() && !file)} onClick={post}>Post</button>
+            <button type="button" className="btn-primary" disabled={busy || (!text.trim() && !file)} onClick={post}>{busy ? 'Sending…' : 'Send'}</button>
             <input ref={picker} type="file" hidden onChange={(e) => { const f = e.target.files[0]; if (f && f.size > MAX) { toast('File is over 10 MB', 'error'); e.target.value = ''; } else setFile(f || null); }} />
-            <button type="button" className="btn-ghost" onClick={() => picker.current.click()}>{file ? file.name : 'Attach a file'}</button>
+            <button type="button" className="btn-ghost" title="Attach a file (max 10 MB)" aria-label={file ? undefined : 'Attach a file'} onClick={() => picker.current.click()}>{file ? file.name : '📎'}</button>
             {file && <button type="button" className="btn-link" onClick={() => { setFile(null); picker.current.value = ''; }}>Remove</button>}
           </div>
         </div>

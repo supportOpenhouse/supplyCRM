@@ -14,7 +14,7 @@ import useGet from '../utils/useGet.js';
 // key → [tab, date column, person column, the full list]
 const QUEUES = {
   visits_today: ['Visits today', 'Visit', 'Field exec', '/visits', { view: 'table', range: 'today' }],
-  follow_ups: ['Follow-ups due', 'Follow-up', 'POC', '/units', { only: 'due', sort: 'stage:desc' }],
+  follow_ups: ['Follow-ups due', 'Follow-up', 'POC', '/units', { only: 'due' }],
   visits_overdue: ['Visits overdue', 'Visit', 'Field exec', '/visits', { view: 'table', range: 'all', status: 'overdue' }],
   tokens: ['Tokens waiting', 'Requested', 'POC', '/approvals', {}],
 };

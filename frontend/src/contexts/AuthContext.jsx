@@ -28,25 +28,25 @@ export function AuthProvider({ children }) {
   }
 
   useEffect(() => {
+    // `npm run dev` only: sign in via the backend's local bypass (DEV_LOGIN_EMAIL), also when a stored
+    // token is refused (e.g. one from another backend). Production builds strip this; the endpoint 404s unless configured.
+    function devLogin() {
+      return api.post('/api/auth/dev-login', {}, { silent: true })
+        .then((r) => { localStorage.setItem('scrm_token', r.token); setAuthToken(r.token); setUser(r.user); })
+        .catch(() => {});
+    }
     const token = localStorage.getItem('scrm_token');
     if (!token) {
-      // `npm run dev` only: sign in via the backend's local bypass (DEV_LOGIN_EMAIL).
-      // Production builds strip this branch; the endpoint 404s unless configured.
-      if (import.meta.env.DEV) {
-        api.post('/api/auth/dev-login', {}, { silent: true })
-          .then((r) => { localStorage.setItem('scrm_token', r.token); setAuthToken(r.token); setUser(r.user); })
-          .catch(() => {})
-          .finally(() => setLoading(false));
-        return;
-      }
+      if (import.meta.env.DEV) { devLogin().finally(() => setLoading(false)); return; }
       setLoading(false); return;
     }
     setAuthToken(token);
-    api.get('/api/auth/me')
+    api.get('/api/auth/me', { silent: true })
       .then((r) => setUser(r.user))
       .catch(() => {
         localStorage.removeItem('scrm_token');
         setAuthToken(null);
+        if (import.meta.env.DEV) return devLogin();
       })
       .finally(() => setLoading(false));
   }, []);

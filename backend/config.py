@@ -36,7 +36,7 @@ DEV_LOGIN_EMAIL       = os.environ.get("DEV_LOGIN_EMAIL", "").strip().lower()
 
 # Analytics results are cached in-process this long (leadership reads them weekly).
 ANALYTICS_TTL_HOURS   = float(os.environ.get("ANALYTICS_TTL_HOURS", "6") or 6)
-# The merged flats list (Pipeline / Units) is rebuilt at most this often.
+# The merged flats list (Units) is rebuilt at most this often.
 UNITS_TTL_MINUTES     = float(os.environ.get("UNITS_TTL_MINUTES", "10") or 10)
 
 # Price checks: visits completed from this moment on get one, e.g. 2026-12-16T09:00+05:30 (go-live minus 2 days). Empty = the job saves nothing.

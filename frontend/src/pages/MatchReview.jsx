@@ -89,7 +89,7 @@ function Waiting({ params, set }) {
     <>
       <div className="stage-counts un-boxes">
         <div className="stage-pills">
-          {box('all', 'All waiting', data.waiting, !why.length, () => set({ why: '' }))}
+          {box('all', 'ALL', data.waiting, !why.length, () => set({ why: '' }))}
           {data.boxes.map((b) => box(b.why, WHY[b.why], b.count, why.includes(b.why), () => set({ why: (why.includes(b.why) ? why.filter((x) => x !== b.why) : [...why, b.why]).join('|') })))}
         </div>
       </div>

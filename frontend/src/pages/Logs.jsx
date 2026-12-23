@@ -29,7 +29,7 @@ export default function Logs() {
   return (
     <>
       <div className="toolbar">
-        <select aria-label="App" {...on('app')}><option value="">All apps</option><option>Direct</option><option>CP</option><option>Properties</option></select>
+        <select aria-label="App" {...on('app')}><option value="">ALL</option><option>Direct</option><option>CP</option><option>Properties</option></select>
         <input type="text" placeholder="Action (exact)" aria-label="Action" {...on('action')} />
         <input type="text" placeholder="Who (exact)" aria-label="Who" {...on('actor')} />
         <input type="text" placeholder="Dashboard (Properties only)" aria-label="Dashboard" {...on('dashboard')} />

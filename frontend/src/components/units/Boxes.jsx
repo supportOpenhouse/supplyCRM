@@ -1,42 +1,66 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client.js';
 import { formatDateShort } from '../../utils/format.js';
 import useGet from '../../utils/useGet.js';
 
-// The Tracker's Mails and Seller App boxes (api/boxes.py). Non-LEGACY flats only.
-// Only TMD links over https are followed or opened.
+// The Supply Closure Tracker's Mails and Seller App sections (api/boxes.py), as tabs of the Supply Tracker dropdown (UnitDropdown).
+// Non-LEGACY flats only. Only TMD links over https are followed or opened.
 const safe = (url) => (typeof url === 'string' && url.startsWith('https://') ? url : null);
 const when = (iso) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: '2-digit', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' });
+const sender = (from) => String(from || '').match(/^\s*"?([^"<]+?)"?\s*<([^>]+)>/)?.[1] || from;   // the Tracker's mailSender: the name, else the address
 
-// The whole card; nothing at all when the flat has no mail thread (as the Tracker).
-export function MailsBox({ id }) {
-  const { data, error } = useGet(`/api/boxes/${encodeURIComponent(id)}/mails`, true);
-  if (data && !data.has_mail_thread) return null;
-  return <div className="card-block"><h3>Mails</h3><Mails data={data} error={error} /></div>;
-}
-
-function Mails({ data, error }) {
+// The flat's token and Deal Terms mails (GET /api/boxes/<id>/mails, read by UnitDropdown when the row opens).
+// A thread that was sent but can't be read is said so; one not sent yet is left out (as the Tracker).
+export function Mails({ data, error }) {
   if (error) return <div className="note-error">{error}</div>;
   if (!data) return <div className="empty-state">Loading…</div>;
-  const missing = data.threads.filter((t) => !t.found);
+  const missing = data.threads.filter((t) => !t.found && t.reason !== 'Not sent yet');
   return (
     <>
       {missing.map((t) => <div key={t.kind} className="muted">{t.label}: {t.reason}</div>)}
-      {!data.messages.length ? <div className="empty-state">No mails.</div> : (
-        <ul className="note-list">
-          {data.messages.map((m, i) => (
-            <li className="note-item" key={`${m.date}-${i}`}>
-              <div className="note-body">
-                <div className="note-meta"><strong>{m.subject || '(no subject)'}</strong> <span className="chip">{m.threadLabel}</span></div>
-                <div className="note-time">{[m.from && `From ${m.from}`, m.to && `To ${m.to}`, m.cc && `Cc ${m.cc}`, m.date && when(m.date)].filter(Boolean).join(' · ')}</div>
-                <div className="note-text bx-mail-body">{m.body}</div>
-                {m.attachments.length > 0 && <div className="note-time">Attachments: {m.attachments.join(', ')}</div>}
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
+      {!data.messages.length ? <div className="empty-state">No mails found</div> : <MailViewer messages={data.messages} />}
     </>
+  );
+}
+
+// One mail at a time, newest first shown: arrows, ← → keys, a touch swipe or a sideways trackpad swipe move between them.
+function MailViewer({ messages }) {
+  const n = messages.length;
+  const [i, setI] = useState(n - 1);
+  const touch = useRef(null);
+  const wheel = useRef(0);
+  useEffect(() => setI(n - 1), [n]);
+  const go = (d) => setI((x) => Math.min(n - 1, Math.max(0, x + d)));
+  const m = messages[i];
+  function onWheel(e) {           // trackpad sideways swipe; one step per gesture
+    if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) || Math.abs(e.deltaX) < 30) return;
+    const now = Date.now();
+    if (now - wheel.current < 450) return;
+    wheel.current = now;
+    go(e.deltaX > 0 ? 1 : -1);
+  }
+  return (
+    <div className="bx-mails" tabIndex={0} aria-label="Mails"
+      onKeyDown={(e) => { if (e.key === 'ArrowLeft') go(-1); if (e.key === 'ArrowRight') go(1); }}
+      onTouchStart={(e) => { touch.current = e.touches[0].clientX; }}
+      onTouchEnd={(e) => { const dx = e.changedTouches[0].clientX - (touch.current ?? 0); if (Math.abs(dx) > 50) go(dx < 0 ? 1 : -1); touch.current = null; }}
+      onWheel={onWheel}>
+      <div className="bx-mail-nav">
+        <button type="button" className="btn-ghost" disabled={i === 0} onClick={() => go(-1)} aria-label="Older mail">‹</button>
+        <span className="muted">{i + 1} / {n}</span>
+        <button type="button" className="btn-ghost" disabled={i === n - 1} onClick={() => go(1)} aria-label="Newer mail">›</button>
+      </div>
+      <article className="bx-mail" key={i}>
+        <header className="bx-mail-head">
+          <div className="note-meta"><span className="chip">{m.threadLabel}</span> <strong>{m.subject || '(no subject)'}</strong></div>
+          <div className="note-time">{m.from && <strong>{sender(m.from)}</strong>}{m.from && m.date ? ' · ' : ''}{m.date && when(m.date)}</div>
+          {m.to && <div className="note-time">To: {m.to}</div>}
+          {m.cc && <div className="note-time">Cc: {m.cc}</div>}
+        </header>
+        <div className="note-text bx-mail-body">{m.body}</div>
+        {m.attachments.length > 0 && <footer className="note-time bx-mail-foot">Attachments: {m.attachments.join(', ')}</footer>}
+      </article>
+    </div>
   );
 }
 
@@ -107,15 +131,15 @@ function Papers({ id, papers, group, title, canUpload, reload }) {
   return (
     <>
       <h4>{title}</h4>
-      <table className="data-table">
+      <table className="data-table bx-papers">
         <tbody>
           {rows.map((p) => (
             <tr key={p.slot || p.label}>
               <td>{p.label}</td>
               <td><span className="chip">{p.status_label || p.status}</span>{p.reason && <div className="note-error">{p.reason}</div>}</td>
-              <td>
+              <td className="bx-files">
                 {!p.files?.length ? <span className="muted">No file</span> : p.files.map((f, i) => (
-                  <div key={i}>
+                  <div key={i} className="bx-file">
                     {safe(f.url) ? <a className="inv-link" href={safe(f.url)} target="_blank" rel="noopener noreferrer">{fileName(f.name)}</a> : fileName(f.name)}
                     <div className="muted">{f.source === 'staff' ? 'added by Openhouse' : 'uploaded'}{f.uploaded_at ? ` ${formatDateShort(f.uploaded_at)}` : ''}</div>
                   </div>
@@ -146,12 +170,15 @@ export function SellerAppBox({ id }) {
       {d.has_deal && (
         <>
           {d.steps?.length > 0 && (
-            <ol className="un-steps">
-              {d.steps.map((s) => <li key={s.label} className={STEP[s.state] || ''}><strong>{s.label}</strong>{s.detail && <small>{s.detail}</small>}</li>)}
-            </ol>
+            <>
+              <h4>Steps</h4>
+              <ol className="un-steps bx-steps">
+                {d.steps.map((s) => <li key={s.label} className={STEP[s.state] || ''}><strong>{s.label}</strong>{s.detail && <small>{s.detail}</small>}</li>)}
+              </ol>
+            </>
           )}
           {d.papers_error ? <div className="note-error">Papers couldn’t be loaded: {d.papers_error}</div>
-            : !d.papers?.length && <div className="muted">{d.on_app ? 'No papers yet' : 'Papers show once the home is on the Seller App'}</div>}
+            : !d.papers?.length && <><h4>Papers</h4><div className="muted">{d.on_app ? 'No papers yet' : 'Papers show once the home is on the Seller App'}</div></>}
           <Papers id={id} papers={d.papers} group="property" title="Property papers" canUpload={canUpload} reload={reload} />
           <Papers id={id} papers={d.papers} group="handover" title="Handover papers" canUpload={canUpload} reload={reload} />
           {d.not_copied?.length > 0 && (
@@ -168,7 +195,7 @@ export function SellerAppBox({ id }) {
               {d.kyc.status === 'fix_needed' && d.kyc.fix_reason && <div className="note-error">Fix asked: {d.kyc.fix_reason}</div>}
               {!d.kyc.files?.length ? <div className="muted">No files uploaded yet</div> : (
                 <>
-                  {d.kyc.files.map((f) => <button key={f.id} type="button" className="btn-ghost" title={f.filename || ''} onClick={() => openKyc(id, Number(f.id))}>View file: {f.label}</button>)}
+                  {d.kyc.files.map((f) => <button key={f.id} type="button" className="btn-ghost" title={f.filename || ''} onClick={() => openKyc(id, Number(f.id))}>{f.label}</button>)}
                   <div className="muted">Opens for 5 minutes. Each open is recorded.</div>
                 </>
               )}

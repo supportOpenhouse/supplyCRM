@@ -37,7 +37,7 @@ export default function DirectFunnel({ leads }) {
           {PERIODS.map(([v, l]) => <button key={v} type="button" className={`tab ${period === v ? 'tab-active' : ''}`} onClick={() => setPeriod(v)}>{l}</button>)}
         </SlideTabs>
         <SlideTabs className="city-tabs">
-          {[['', 'All cities'], ...cities.map((c) => [c, c])].map(([v, l]) => (
+          {[['', 'ALL'], ...cities.map((c) => [c, c])].map(([v, l]) => (
             <button key={l} type="button" className={`tab ${city === v ? 'tab-active' : ''}`} onClick={() => setCity(v)}>{l}</button>
           ))}
         </SlideTabs>

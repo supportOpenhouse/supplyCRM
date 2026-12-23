@@ -94,6 +94,8 @@ SELECT p.uid, p.lead_id, p.source, p.city, p.society_name AS society, p.tower_no
        p.token_submitted_at, p.token_deal_submitted_at, p.ama_submitted_at, p.pending_request_submitted_at, p.cp_bill_submitted_at,
        p.final_submitted_at, p.listing_submitted_at, p.status_override, p.status_override_at, p.is_dead, p.is_token_refunded, p.poc_comments_at,
        p.token_approval, p.visit_date_history, p.cancel_reason, p.token_request_email_sent, p.ama_date, COALESCE(p.signed_ama_url, '') <> '' AS ama_uploaded,
+       p.locality, p.first_name, p.last_name, p.cp_name, p.exit_facing, p.balcony_details, NULL AS balcony_view, p.key_handover_date, p.token_remarks,
+       p.token_approval_by, p.token_approval_at,
        l.visit_first, l.token_mailed
 FROM properties p
 LEFT JOIN (SELECT uid, min(created_at) FILTER (WHERE action <> 'email_token_request') AT TIME ZONE 'Asia/Kolkata' AS visit_first,
@@ -101,7 +103,7 @@ LEFT JOIN (SELECT uid, min(created_at) FILTER (WHERE action <> 'email_token_requ
            FROM activity_logs WHERE action IN ('visit_submitted', 'visit_resubmitted', 'email_token_request') GROUP BY uid) l USING (uid)
 WHERE p.replicated IS NOT TRUE"""
 LEGACY_EDITS_SQL = "SELECT uid, field, value, updated_at FROM legacy_edits"
-SOCIETY_SQL = "SELECT city, society_name, micro_market, category, locality, possession_year FROM master_societies"
+SOCIETY_SQL = "SELECT city, society_name, micro_market, category, locality, possession_year, affordable FROM master_societies"
 
 
 # ── normalising ──────────────────────────────────────────────────────
@@ -204,10 +206,60 @@ def current_follow_up(history):
         return None
 
 
-def pending_followup(u: dict, today: date) -> bool:
-    """The Tracker's yellow row (spec 1e): a Forms record's latest follow-up is due and no POC comment came on or after it
-    (from_forms already drops a cleared one). Any stage, unlike the flat's own follow_up, which only chases up to Negotiation."""
-    return any(r["follow_up"] and r["follow_up"] <= today for r in u["records"] if r["kind"] == "F")
+_STATUS_AT = {"Listed": ("listing_submitted_at",), "Key Handover": ("final_submitted_at",), "AMA Signed": ("cp_bill_submitted_at", "pending_request_submitted_at"),
+              "AMA Req": ("ama_submitted_at",), "Token Transferred": ("token_deal_submitted_at",), "Token Requested": ("token_submitted_at",),
+              "Visit Completed": ("visit_submitted_at",), "Visit Scheduled": ("schedule_submitted_at",)}
+
+
+def _when(v):
+    """A timestamp as the Tracker reads it (new Date(v)): datetimes as they are, an ISO string parsed, anything else None."""
+    if isinstance(v, str):
+        try:
+            return aware(datetime.fromisoformat(v.strip().replace("Z", "+00:00")))
+        except ValueError:
+            return None
+    return aware(v)
+
+
+def status_at(r, status: str):
+    """The date under the status in the Tracker's table (getStatusTimestamp)."""
+    if status and r["status_override"] == status and r["status_override_at"]:
+        return _when(r["status_override_at"])
+    if status == "Visit Cancelled":
+        return _when((r["visit_date_history"] or {}).get("cancelled_on") or r["status_override_at"])
+    cols = _STATUS_AT.get(status)
+    return _when(next((r[c] for c in cols if r[c]), None) if cols else r["status_override_at"])
+
+
+def token_bucket(r) -> str:
+    """The Token Requested sub-tab (tokenApprovalBucket): approved / not_approved / pending, or '' when nobody can decide yet."""
+    if not r["token_submitted_at"] or not r["token_approval"] and r["token_request_email_sent"] is not True:
+        return ""
+    return r["token_approval"] or "pending"
+
+
+def tracker_row(r, status: str) -> dict:
+    """The Forms record as one row of the Tracker's table: its own values, as stored (api/properties.js transformRow)."""
+    history = r["followup_dates"] if isinstance(r["followup_dates"], list) else []
+    balconies = r["balcony_details"] if isinstance(r["balcony_details"], list) else []
+    views = ", ".join(dict.fromkeys(str(b.get("view") or "") for b in balconies if isinstance(b, dict)))
+    return {
+        "uid": r["uid"], "lead_id": r["lead_id"], "date_added": _when(r["schedule_submitted_at"]), "created_at": aware(r["created_at"]),
+        "society": r["society"], "city": r["city"], "locality": r["locality"], "tower": r["tower"], "unit": r["unit_no"], "config": r["configuration"],
+        "ask": r["demand_price"], "area": r["area_sqft"], "floor": r["floor"], "source": r["source"], "cp_name": r["cp_name"],
+        "channel": "CP" if r["source"] == "CP" else "Direct",
+        "seller": " ".join(x for x in (r["first_name"], r["last_name"]) if x) or r["owner_broker_name"], "phone": r["contact_no"],
+        "status_at": status_at(r, status), "token": token_bucket(r), "token_approval": r["token_approval"], "token_by": r["token_approval_by"],
+        "token_at": _when(r["token_approval_at"]), "token_mail_sent": r["token_request_email_sent"] is True, "token_submitted": bool(r["token_submitted_at"]),
+        "visit_history": r["visit_date_history"] if isinstance(r["visit_date_history"], dict) else None,
+        "exit_facing": r["exit_facing"], "balcony_view": views or r["balcony_view"], "poc": (r["assigned_by"] or "").strip(), "field_exec": r["field_exec"],
+        "followup": str(history[-1].get("date") or "") if history and isinstance(history[-1], dict) else "",
+        "followups": [{"date": e.get("date"), "set_at": e.get("set_at")} for e in history if isinstance(e, dict)],
+        "offer_price": r["offer_price"], "brokerage": r["supply_dash_brokerage"], "key_handover": r["key_handover_date"], "remarks": r["token_remarks"],
+        "pricing_comments": r["pricing_comments"], "pricing_comments_at": _when(r["pricing_comments_at"]),
+        "property_score": r["property_score"], "price_score": r["price_score"],
+        "starred": bool(r["is_high_priority"]), "priority": bool(r["direct_demand_priority"]),
+    }
 
 
 # ── the three record shapes → one ────────────────────────────────────
@@ -260,6 +312,7 @@ def from_forms(r) -> dict:
     if follow and commented and commented.astimezone(IST).date() >= follow:
         follow = None
     stage, detail = FORMS_STAGE.get(status, (LOST, status or None))
+    tk = tracker_row(r, status)
     if status == "Token Requested":
         detail = {"approved": "Token approved", "not_approved": "Token not approved"}.get(r["token_approval"], "Approval pending")
     return {"kind": "F", "ref": r["uid"], "lead_id": r["lead_id"], "city": r["city"], "society": r["society"],
@@ -267,7 +320,7 @@ def from_forms(r) -> dict:
             "floor": clean(r["floor"]), "ask": ask if (ask := rupees(r["demand_price"]) or 0) >= MIN_FORMS_ASK else None, "offer": rupees(r["offer_price"]),
             "stage": stage, "detail": detail, "stage_at": _forms_stage_at(r, stage, status), "at": aware(r["created_at"]),
             "owner": r["assigned_by"], "follow_up": follow,
-            "channel": "CP" if r["source"] == "CP" else "Direct", "seller": r["owner_broker_name"], "phone": phone10(r["contact_no"]),
+            "channel": tk["channel"], "seller": r["owner_broker_name"], "phone": phone10(r["contact_no"]),
             "visit_date": r["schedule_date"], "visit_time": r["schedule_time"],
             "field_exec": (r["field_exec"] or "").strip() or None, "booked_at": aware(r["schedule_submitted_at"]),
             "done_at": aware(done), "token_at": aware(token), "paid_at": aware(r["token_deal_submitted_at"]), "status": status,
@@ -276,7 +329,7 @@ def from_forms(r) -> dict:
             "cancelled_on": (r["visit_date_history"] or {}).get("cancelled_on") or None, "cancel_reason": r["cancel_reason"], "dup": status == "Duplicacy",
             "is_high_priority": bool(r["is_high_priority"]), "direct_demand_priority": bool(r["direct_demand_priority"]), "pricing_comments": r["pricing_comments"], "pricing_comments_at": aware(r["pricing_comments_at"]),
             "offer_price": r["offer_price"], "supply_dash_brokerage": r["supply_dash_brokerage"], "property_score": r["property_score"],
-            "price_score": r["price_score"], "legacy": False}
+            "price_score": r["price_score"], "legacy": False, "tk": tk}
 
 
 # ── LEGACY-* rows: the old sheet's flats, as the Tracker shows them (spec §7) ──
@@ -300,9 +353,10 @@ _camel = lambda col: re.sub(r"_(\w)", lambda m: m.group(1).upper(), col)
 LEGACY_COLS = {**{c: _camel(c) for c in ("uid", "source", "city", "society", "configuration", "floor", "demand_price", "offer_price",
                                          "guaranteed_sale_price", "contact_no", "assigned_by", "field_exec", "schedule_date",
                                          "followup_dates", "status_override", "status_override_at", "poc_comments_at", "is_high_priority", "pricing_comments",
-                                         "pricing_comments_at", "supply_dash_brokerage", "property_score", "price_score")},
+                                         "pricing_comments_at", "supply_dash_brokerage", "property_score", "price_score", "locality", "cp_name",
+                                         "exit_facing", "balcony_details", "balcony_view", "token_remarks")},
                **{c: _camel(c) for c, _ in _AUTO}, "lead_id": "leadId", "tower": "towerNo", "unit_no": "unitNo",
-               "owner_broker_name": "ownerName"}
+               "owner_broker_name": "ownerName", "key_handover_date": "keysHandoverDate"}
 
 
 def legacy_sheet() -> list[dict]:
@@ -414,9 +468,12 @@ def merge(recs: list[dict], societies: dict, prices: dict, now: datetime) -> dic
     soc = societies.get((bucket(lead["city"]), norm(lead["society"])), {})
     area = first("area")
     size = first("bhk")
-    priced = prices.get((bucket(lead["city"]), norm(lead["society"]), size), []) if area and size else []
-    best = min(priced, key=lambda p: abs(p[0] - area), default=None)
+    priced = prices.get((bucket(lead["city"]), norm(lead["society"]), size), []) if size else []
+    best = min(priced, key=lambda p: abs(p[0] - area), default=None) if area else None
     oh = best[1] if best and abs(best[0] - area) <= OH_AREA_TOLERANCE else None
+    # Why there is no OH price, in the Tracker's words (its cell: no match / no area / area off)
+    oh_check = ({"state": "match", "area": best[0]} if oh else {"state": "area_off", "off": round(abs(best[0] - area))} if best
+                else {"state": "no_area" if priced else "no_match"})
 
     cps = sorted((r for r in recs if r["kind"] == "C"), key=lambda r: r["at"] or now)
     asks = [r["ask"] for r in recs if r["kind"] != "F" and r["ask"] and r["at"] and now - r["at"] <= ASK_WINDOW]
@@ -444,6 +501,9 @@ def merge(recs: list[dict], societies: dict, prices: dict, now: datetime) -> dic
         # Tracker flags: any Forms record of the flat (a flat can be the Tracker's row more than once)
         "starred": any(r.get("is_high_priority") for r in recs), "priority_request": any(r.get("direct_demand_priority") for r in recs),
         "visit_date": visit["visit_date"] if visit else None, "visit_time": visit["visit_time"] if visit else None,
+        # The Supply Tracker's row = the current Forms record, as the Tracker shows it (api/units.py filters on these)
+        "status": visit["status"] if visit else None, "tk": visit["tk"] if visit else None, "poc": visit["tk"]["poc"] if visit else None,
+        "affordable": soc.get("affordable") is True, "oh_check": oh_check,
         "seller": first("seller"), "phone": first("phone"),
         "records": sorted(recs, key=lambda r: r["at"] or now),
     }
@@ -481,7 +541,7 @@ def fetch() -> dict:
         "legacy_sheet": {r["uid"]: r for r in sheet},     # fetch_one rebuilds a LEGACY record from this row (no sheet download)
         "societies": {(bucket(s["city"]), norm(s["society_name"])): {
             "name": s["society_name"], "micro_market": s["micro_market"], "tier": s["category"],
-            "locality": s["locality"], "possession_year": s["possession_year"]} for s in society_rows},
+            "locality": s["locality"], "possession_year": s["possession_year"], "affordable": s["affordable"] is True} for s in society_rows},
         "as_of": datetime.now(timezone.utc)}
 
 

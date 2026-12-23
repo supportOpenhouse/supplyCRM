@@ -55,7 +55,8 @@ function People({ rows, params, set }) {
     const [x, y] = [sortValue(a, key), sortValue(b, key)];
     return sign * (typeof x === 'string' ? x.localeCompare(y) : x - y) || b.tokens[0] - a.tokens[0] || b.visits[0] - a.visits[0] || a.name.localeCompare(b.name);
   });
-  const to = (page, r, extra) => `${page}?${new URLSearchParams({ owner: r.name, ...(params.get('city') && { city: params.get('city') }), ...extra })}`;
+  // r.links = the Supply Tracker filters each count was made with (api/performance.py with_links)
+  const to = (page, filters) => `${page}?${new URLSearchParams({ ...filters, ...(params.get('city') && { city: params.get('city') }) })}`;
   return (
     <div className="inv-table-wrap">
       <table className="inv-table un-table">
@@ -66,8 +67,8 @@ function People({ rows, params, set }) {
               <td><SlideText><strong>{r.name}</strong></SlideText><SlideText className="un-sub">{r.city}</SlideText></td>
               <td><span className={`city-chip ${r.team === 'Direct' ? 'src-manual' : ''}`}>{r.team}</span></td>
               {MEASURES.map(([k, , fmt]) => <td key={k}><Versus pair={r[k]} fmt={fmt} /></td>)}
-              <td>{r.open ? <Link className="inv-td-society" to={to('/pipeline', r)}>{fmtN(r.open)}</Link> : '—'}</td>
-              <td>{r.overdue ? <Link className="inv-td-society" to={to('/units', r, { only: 'overdue' })}>{fmtN(r.overdue)}</Link> : '—'}</td>
+              <td>{r.open ? <Link className="inv-td-society" to={to('/units', r.links.open)}>{fmtN(r.open)}</Link> : '—'}</td>
+              <td>{r.overdue ? <Link className="inv-td-society" to={to('/units', r.links.overdue)}>{fmtN(r.overdue)}</Link> : '—'}</td>
             </tr>
           ))}
         </tbody>

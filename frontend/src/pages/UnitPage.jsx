@@ -5,10 +5,6 @@ import SlideTabs from '../components/SlideTabs.jsx';
 import SlideText from '../components/SlideText.jsx';
 import TruckLoader from '../components/TruckLoader.jsx';
 import { IconCheck, IconChevron } from '../components/icons.jsx';
-import FollowUp from '../components/units/FollowUp.jsx';
-import FieldEdits from '../components/units/FieldEdits.jsx';
-import { MailsBox, SellerAppBox } from '../components/units/Boxes.jsx';
-import Notes from '../components/units/Notes.jsx';
 import { Sources, Stage, STAGE_COLOR, flatName } from '../components/units/bits.jsx';
 import { formatDateCompact, formatDateShort, formatPrice, variation } from '../utils/format.js';
 
@@ -93,19 +89,12 @@ export default function UnitPage() {
   const [u, setU] = useState(null);
   const [error, setError] = useState(null);
   const [tab, setTab] = useState('overview');
-  const [turn, setTurn] = useState(0);
   useEffect(() => {
     let live = true;
-    setU(null); setError(null); setTab('overview'); setTurn(0);
+    setU(null); setError(null); setTab('overview');
     api.get(`/api/units/${encodeURIComponent(ref)}`).then((r) => live && setU(r)).catch((e) => live && setError(e.data?.error || e.message));
     return () => { live = false; };
   }, [ref]);
-  useEffect(() => {      // after an edit: fetch again, keep the page on screen
-    if (!turn) return undefined;
-    let live = true;
-    api.get(`/api/units/${encodeURIComponent(ref)}`, { silent: true }).then((r) => live && setU(r)).catch(() => {});
-    return () => { live = false; };
-  }, [turn]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const back = <button type="button" className="btn-link un-back" onClick={() => (window.history.state?.idx > 0 ? nav(-1) : nav('/units'))}><span><IconChevron size={14} /></span> Back</button>;
   if (error) return <>{back}<div className="banner">{error}</div></>;
@@ -114,9 +103,8 @@ export default function UnitPage() {
   const at = u.stages.indexOf(u.stage);
   const gap = u.ask ? variation(u.ask, u.oh_price) : null;
   const cps = u.sources.filter((s) => s.cp_code);
-  const TABS = [['overview', 'Overview'], ['visits', `Visits · ${u.visits.length}`], ['closure', 'Closure'], ['notes', 'Notes'], ['activity', `Activity · ${u.activity.length}`]];
+  const TABS = [['overview', 'Overview'], ['visits', `Visits · ${u.visits.length}`], ['closure', 'Closure'], ['activity', `Activity · ${u.activity.length}`]];
   const t = u.closure?.terms;
-  const forms = u.linked?.visit && !u.linked.visit.startsWith('LEGACY-');   // the Tracker shows Mails / Seller App on non-legacy rows only
 
   return (
     <>
@@ -169,11 +157,7 @@ export default function UnitPage() {
               <Field label="POC">{u.owner}</Field>
               <Field label="Seller">{u.seller || '—'}{u.phone && <> · <a className="inv-link" href={`tel:+91${u.phone}`}>{u.phone}</a></>}</Field>
               {cps[0] && <Field label="First CP">{cps[0].cp_name} ({cps[0].cp_code}){cps[0].cp_phone && <> · <a className="inv-link" href={`tel:+91${cps[0].cp_phone}`}>{cps[0].cp_phone}</a></>}</Field>}
-              <Field label="Next follow-up"><FollowUp id={u.id} fallback={formatDateShort(u.follow_up)} /></Field>
-            </div>
-            <div className="card-block">
-              <h3>Closure edits</h3>
-              <FieldEdits key={u.id} id={u.id} onChange={() => setTurn((n) => n + 1)} />
+              <Field label="Next follow-up">{formatDateShort(u.follow_up)}</Field>
             </div>
             <div className="card-block">
               <h3>Latest activity</h3>
@@ -229,15 +213,6 @@ export default function UnitPage() {
           )}
         </div>
       )}
-
-      {tab === 'closure' && forms && (
-        <div className="un-cols">
-          <MailsBox id={u.id} />
-          <div className="card-block"><h3>Seller App</h3><SellerAppBox id={u.id} /></div>
-        </div>
-      )}
-
-      {tab === 'notes' && <div className="card-block"><h3>Notes</h3><Notes id={u.id} /></div>}
 
       {tab === 'activity' && <div className="card-block"><h3>Activity</h3><Activity items={u.activity} /></div>}
     </>

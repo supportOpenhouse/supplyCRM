@@ -15,7 +15,7 @@ const CALL = { out: 'Outgoing', in: 'Incoming', missed: 'Missed', rejected: 'Dec
 const when = (iso) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' });
 const talk = (s) => (s > 0 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : '—');
 
-const SHOW = [['all', 'All', () => true], ['open', 'Flat open', (s) => s.state === 'open'], ['linked', 'Linked to them', (s) => s.linked], ['dup', 'Repeats', (s) => s.dup]];
+const SHOW = [['all', 'ALL', () => true], ['open', 'Flat open', (s) => s.state === 'open'], ['linked', 'Linked to them', (s) => s.linked], ['dup', 'Repeats', (s) => s.dup]];
 
 function Submissions({ rows }) {
   const [show, setShow] = useState('all');

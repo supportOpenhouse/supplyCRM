@@ -11,7 +11,6 @@ const Performance = lazy(() => import('./pages/Performance.jsx'));
 const PriceChecks = lazy(() => import('./pages/PriceChecks.jsx'));
 const Payouts = lazy(() => import('./pages/Payouts.jsx'));
 const Analytics = lazy(() => import('./pages/Analytics.jsx'));
-const Pipeline = lazy(() => import('./pages/Pipeline.jsx'));
 const Units = lazy(() => import('./pages/Units.jsx'));
 const Visits = lazy(() => import('./pages/Visits.jsx'));
 const MatchReview = lazy(() => import('./pages/MatchReview.jsx'));
@@ -43,7 +42,7 @@ export default function App() {
             <Route path="/home" element={<RequireAuth page="home"><Home /></RequireAuth>} />
             <Route path="/performance" element={<RequireAuth page="performance"><Performance /></RequireAuth>} />
             <Route path="/analytics" element={<RequireAuth page="analytics"><Analytics /></RequireAuth>} />
-            <Route path="/pipeline" element={<RequireAuth page="pipeline"><Pipeline /></RequireAuth>} />
+            <Route path="/pipeline" element={<Navigate to="/units" replace />} />
             <Route path="/units" element={<RequireAuth page="units"><Units /></RequireAuth>} />
             <Route path="/units/:ref" element={<RequireAuth page="units"><UnitPage /></RequireAuth>} />
             <Route path="/visits" element={<RequireAuth page="visits"><Visits /></RequireAuth>} />

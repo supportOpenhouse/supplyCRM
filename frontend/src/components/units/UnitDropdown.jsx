@@ -5,9 +5,10 @@ import useGet from '../../utils/useGet.js';
 import PageState from '../PageState.jsx';
 import SlideTabs from '../SlideTabs.jsx';
 import SlideText from '../SlideText.jsx';
-import { Stage, flatName } from './bits.jsx';
+import { flatName, statusColor } from './bits.jsx';
+import { Mails, SellerAppBox } from './Boxes.jsx';
+import FieldEdits, { StatusField } from './FieldEdits.jsx';
 import FollowUp from './FollowUp.jsx';
-import { StatusField } from './FieldEdits.jsx';
 import Notes from './Notes.jsx';
 
 const IST = { timeZone: 'Asia/Kolkata' };
@@ -54,25 +55,13 @@ function Events({ items, empty }) {
   );
 }
 
-function Timeline({ u, only }) {
-  const [kind, setKind] = useState('all');
-  const of = (k) => u.activity.filter((e) => e.kind === k);
-  if (only) return <Events items={of(only)} empty={only === 'call' ? 'No calls with the seller.' : 'No notes yet.'} />;
-  return (
-    <>
-      <Pills label="Filter timeline" value={kind} onPick={setKind} items={[['all', 'Everything', u.activity.length], ['call', 'Calls', of('call').length], ['note', 'Comments', of('note').length], ['stage', 'Stages & updates', of('stage').length]]} />
-      <Events items={kind === 'all' ? u.activity : of(kind)} empty="Nothing here yet." />
-    </>
-  );
-}
-
 function Calls({ u }) {
   const calls = u.activity.filter((e) => e.kind === 'call');
   const ok = calls.filter((e) => e.ok).length;
   return (
     <>
       {calls.length > 0 && <Fields rows={[['Calls', String(calls.length)], ['Connected', String(ok)], ['Not connected', String(calls.length - ok)], ['Last call', formatDateShort(calls[0].at)]]} />}
-      <Timeline u={u} only="call" />
+      <Events items={calls} empty="No calls with the seller." />
     </>
   );
 }
@@ -81,16 +70,16 @@ function Details({ u }) {
   const cp = u.sources.find((s) => s.cp_code);
   return (
     <Fields rows={[
-      [u.cp_contact ? 'Contact (not the seller)' : 'Seller', u.seller], ['Phone', u.phone], ['Source', u.channels.join(', ') || 'CP'], ['Channel partner', cp && `${cp.cp_name} (${cp.cp_code})`],
-      ['POC', u.owner], ['Stage', [u.stage, u.detail].filter(Boolean).join(' · ')], ['Society', u.society], ['Tower · unit', flatName(u)],
-      ['Config', [u.bhk && `${u.bhk} BHK`, u.area && sqft(u.area)].filter(Boolean).join(' · ')], ['Floor', u.floor], ['Asking', formatPrice(u.ask)], ['OH price', formatPrice(u.oh_price)],
-      ['Ask vs OH', gap(u.ask, u.oh_price)], ['Follow-up', u.follow_up && formatDateShort(u.follow_up)], ['Locality', list(u.society_info.locality, u.city)], ['Created', formatDateShort(u.opened_at)],
+      [u.cp_contact ? 'Contact (not the seller)' : 'Seller Name', u.seller], ['Phone', u.phone], ['Source', u.channels.join(', ') || 'CP'], ['CP Name', cp && `${cp.cp_name} (${cp.cp_code})`],
+      ['POC', u.tk.poc], ['Status', u.status || '—'], ['Society', u.society], ['Tower · Unit No.', flatName(u)],
+      ['Config · Area (in Sqft)', [u.bhk && `${u.bhk} BHK`, u.area && sqft(u.area)].filter(Boolean).join(' · ')], ['Floor', u.floor], ['Ask', formatPrice(u.ask)], ['OH Price', formatPrice(u.oh_price)],
+      ['Ask vs OH Price', gap(u.ask, u.oh_price)], ['Followup Date', u.tk.followup && formatDateShort(u.tk.followup)], ['Location', list(u.society_info.locality, u.city)], ['Created', formatDateShort(u.opened_at)],
     ]} />
   );
 }
 
 const Qualification = ({ u }) => (
-  <Fields rows={[['Asking price', formatPrice(u.ask)], ['Where the seller lives', u.seller_lives], ['Occupancy', u.occupancy], ['Registry', u.registry]]} />
+  <Fields rows={[['Ask', formatPrice(u.ask)], ['Where the seller lives', u.seller_lives], ['Occupancy', u.occupancy], ['Registry', u.registry]]} />
 );
 
 function Grid({ cols, rows, empty }) {
@@ -114,11 +103,11 @@ function Society({ u }) {
     <>
       <Pills label="Society and pricing" value={tab} onPick={setTab} items={[['price', 'Pricing'], ['sizes', 'Sizes in society', sizes.length], ['homes', 'Our inventory', homes.length]]} />
       {tab === 'price' && <Fields rows={[
-        ['Selling price', row && formatPrice(row.price)], ['Selling rate / sq ft', row && perSqft(row.price, row.area)], ['Acquisition price', formatPrice(u.oh_price)], ['Priced size', row && sqft(row.area)],
-        ['Seller asking', formatPrice(u.ask)], ['Asking vs acquisition', gap(u.ask, u.oh_price)], ['Asking vs selling', row && gap(u.ask, row.price)], ['Tier', u.tier && `L${u.tier}`],
-        ['Locality', locality], ['Micro market', u.micro_market], ['Possession year', year && String(year)],
+        ['Selling price', row && formatPrice(row.price)], ['Selling rate / sq ft', row && perSqft(row.price, row.area)], ['OH Price', formatPrice(u.oh_price)], ['Priced size', row && sqft(row.area)],
+        ['Ask', formatPrice(u.ask)], ['Ask vs OH Price', gap(u.ask, u.oh_price)], ['Ask vs selling', row && gap(u.ask, row.price)], ['Tier', u.tier && `L${u.tier}`],
+        ['Location', locality], ['Micromarket', u.micro_market], ['Possession year', year && String(year)],
       ]} />}
-      {tab === 'sizes' && <Grid empty="This society is not on the price list." cols={['Config', 'Size', 'Selling', 'Selling / sq ft', 'Acquisition', 'Our homes']}
+      {tab === 'sizes' && <Grid empty="This society is not on the price list." cols={['Config', 'Size', 'Selling', 'Selling / sq ft', 'OH Price', 'Our homes']}
         rows={sizes.map((s) => ({ key: `${s.bhk}-${s.area}-${s.price}`, on: near(s.area, u.area), cells: [`${s.bhk} BHK`, sqft(s.area), formatPrice(s.price), perSqft(s.price, s.area), formatPrice(s.acq_price), String(homes.filter((h) => near(h.area, s.area)).length)] }))} />}
       {tab === 'homes' && <Grid empty="We have no homes in this society." cols={['Home', 'Config', 'Size', 'Floor', 'Exit facing', 'Price', 'Price / sq ft', 'Status', 'Listed']}
         rows={homes.map((h) => ({ key: h.uid, on: near(h.area, u.area), cells: [[h.tower, h.unit].filter(Boolean).join('-') || h.uid, h.bhk && `${h.bhk} BHK`, sqft(h.area), h.floor || '—', h.facing, formatPrice(h.price), perSqft(h.price, h.area), h.status, h.listed_at ? formatDateShort(h.listed_at) : '—'] }))} />}
@@ -133,50 +122,69 @@ function Visit({ u }) {
   return (
     <>
       <Fields rows={[
-        ['Visit', [formatDateShort(v.visit_date), v.visit_time].filter(Boolean).join(', ')], ['Field exec', v.field_exec], ['Forms ID', v.ref], ['Report', r ? `Submitted ${formatDateShort(r.at)}` : 'Not submitted yet'],
+        ['Visit', [formatDateShort(v.visit_date), v.visit_time].filter(Boolean).join(', ')], ['Field Exec', v.field_exec], ['Forms ID', v.ref], ['Report', r ? `Submitted ${formatDateShort(r.at)}` : 'Not submitted yet'],
         ...(r ? [
-          ['Bathrooms', n(r.bathrooms)], ['Balconies', n(r.balconies)], ['Extra rooms', list(r.extra_area || [])], ['Gas pipeline', r.gas_pipeline], ['Parking', r.parking], ['Furnishing', r.furnishing],
-          ['Furnishing details', list(r.furnishing_details || [])], ['Exit facing', r.exit_facing], ['Lifts', n(r.total_lifts)], ['Floors in tower', n(r.total_floors_tower)], ['Flats per floor', n(r.total_flats_floor)], ['Carpet area', r.carpet_area ? sqft(r.carpet_area) : null],
-          ...r.balcony_details.map((b, i) => [`Balcony ${i + 1}`, list(b.attached_to, b.facing, b.view)]),
+          ['Toilets', n(r.bathrooms)], ['Balconies', n(r.balconies)], ['Extra rooms', list(r.extra_area || [])], ['Gas pipeline', r.gas_pipeline], ['Parking', r.parking], ['Furnishing', r.furnishing],
+          ['Furnishing details', list(r.furnishing_details || [])], ['Exit Facing', r.exit_facing], ['Lifts', n(r.total_lifts)], ['Floors in tower', n(r.total_floors_tower)], ['Flats per floor', n(r.total_flats_floor)], ['Carpet area', r.carpet_area ? sqft(r.carpet_area) : null],
+          ...r.balcony_details.map((b, i) => [`Balcony ${i + 1}`, [b.attached_to, b.facing, b.view].filter(Boolean).join(' · ')]),
         ] : []),
       ]} />
       {r?.visit_remarks && <p className="ud-remarks">{r.visit_remarks}</p>}
       {r && (r.video_link || r.photos.length > 0) && (
         <div className="ud-links">
-          {r.video_link && <a className="city-chip" href={r.video_link} target="_blank" rel="noreferrer">Walkthrough video</a>}
+          {r.video_link && <a className="city-chip" href={r.video_link} target="_blank" rel="noreferrer">▶ Video/Photos</a>}
           {r.photos.map((p) => <a key={p.label} className="city-chip" href={p.url} target="_blank" rel="noreferrer">{p.label}</a>)}
         </div>
       )}
-      {u.visits.length > 1 && <Grid cols={['Forms ID', 'Visit', 'Field exec', 'POC', 'Status']} rows={u.visits.map((x) => ({ key: x.ref, on: x.ref === v.ref, cells: [x.ref, formatDateShort(x.visit_date), x.field_exec, x.owner, <Stage key="s" stage={x.stage} />] }))} />}
+      {!r?.photos?.length && <p className="ud-remarks muted">Visit not completed — no images available</p>}
+      {u.visits.length > 1 && <Grid cols={['Forms ID', 'Visit', 'Field Exec', 'POC', 'Status']} rows={u.visits.map((x) => ({ key: x.ref, on: x.ref === v.ref,
+        cells: [x.ref, formatDateShort(x.visit_date), x.field_exec, x.owner, <><span className="stage-dot" style={{ background: statusColor(x.status) }} />{x.status || '—'}</>] }))} />}
     </>
   );
 }
 
-// What drops down under a flat in the list: everything about the lead, read-only. The unit page has the rest.
+// What drops down under a flat in the Supply Tracker list: the lead, plus the Supply Closure Tracker's edits.
+// The edits live only here; the unit page is read-only. The tool row (Status, Followup Date) sits in one place on every tab.
 export default function UnitDropdown({ id, onChange }) {
-  const { data: u, error } = useGet(`/api/units/${encodeURIComponent(id)}`, true);
+  const { data: u, error, reload } = useGet(`/api/units/${encodeURIComponent(id)}`, true);
   const [tab, setTab] = useState('timeline');
+  const [kind, setKind] = useState('all');                  // the Timeline filter
+  const visit = u?.linked?.visit;                          // the flat's current Forms record
+  const forms = !!visit && !visit.startsWith('LEGACY-');   // the Tracker shows Mails / Seller App on non-legacy rows only
+  // read when the row opens (the Tracker does too); the tab hides only when the answer says there is no mail thread
+  const mails = useGet(forms ? `/api/boxes/${encodeURIComponent(id)}/mails` : null, true);
   if (!u || error) return <PageState error={error} label="Loading the lead" />;
+  const changed = () => { reload(); onChange?.(); };        // an edit: the lead and the list read again
   const count = (k) => u.activity.filter((e) => e.kind === k).length;
   const TABS = [
     ['timeline', 'Timeline'], ['details', 'Lead details'], ['qual', 'Qualification'], ['calls', 'Call trail', count('call')], ['society', 'Society & pricing'],
-    ...(u.visits.length ? [['visit', 'Visit report']] : []), ['notes', 'Notes', count('note')],
+    ...(u.visits.length ? [['visit', 'Visit report']] : []), ['notes', 'Notes'],
+    ...(visit ? [['edits', 'Closure edits']] : []), ...(forms ? [['seller', 'Seller App']] : []),
+    ...(mails.error || mails.data?.has_mail_thread ? [['mails', 'Mails', mails.data?.messages.length || null]] : []),   // last: it appears after the read, so nothing moves
   ];
   return (
     <div className="ud">
-      <div className="ud-head">
-        <Pills label="Lead sections" items={TABS} value={tab} onPick={setTab} />
-        <StatusField id={u.id} onChange={onChange} />
-        <label className="muted">Follow-up <FollowUp id={u.id} onChange={onChange} /></label>
+      <div className="ud-head ud-tabs">
+        <Pills label="Lead sections" items={TABS} value={tab} onPick={(k) => { if (k !== tab) setKind('all'); setTab(k); }} />
         <Link className="btn-link" to={`/units/${u.id}`}>Open full page</Link>
       </div>
-      {tab === 'timeline' && <Timeline u={u} />}
+      <div className={tab === 'timeline' ? 'ud-head' : 'ud-head ud-head-end'}>
+        {tab === 'timeline' && <Pills label="Filter timeline" value={kind} onPick={setKind} items={[['all', 'ALL', u.activity.length], ['call', 'Calls', count('call')], ['note', 'Comments', count('note')], ['stage', 'Stages & updates', count('stage')]]} />}
+        <div className="ud-tools">
+          <StatusField id={u.id} onChange={changed} />
+          <label className="muted">Followup Date <FollowUp id={u.id} onChange={changed} /></label>
+        </div>
+      </div>
+      {tab === 'timeline' && <Events items={kind === 'all' ? u.activity : u.activity.filter((e) => e.kind === kind)} empty="Nothing here yet." />}
       {tab === 'details' && <Details u={u} />}
       {tab === 'qual' && <Qualification u={u} />}
       {tab === 'calls' && <Calls u={u} />}
       {tab === 'society' && <Society u={u} />}
       {tab === 'visit' && <Visit u={u} />}
-      {tab === 'notes' && <Notes id={u.id} onChange={onChange} />}
+      {tab === 'notes' && <Notes id={u.id} onChange={changed} />}
+      {tab === 'edits' && <FieldEdits id={u.id} onChange={changed} />}
+      {tab === 'seller' && <SellerAppBox id={u.id} />}
+      {tab === 'mails' && <Mails data={mails.data} error={mails.error} />}
     </div>
   );
 }

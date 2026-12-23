@@ -4,22 +4,22 @@ from __future__ import annotations
 from flask import Blueprint, g, jsonify, request
 
 from ..services import access, approvals, home as svc, visits as visit_svc
-from ..services.units import FUTURE
 from .auth import require_page
 from .matches import pairs
-from .units import _data, _filter, _mine, _today
+from .units import BLANK, OPEN_STATUSES, _data, _filter, _mine, _today
 
 bp = Blueprint("home", __name__, url_prefix="/api/home")
 
-# key → (page, its filters). The page opens with exactly these filters.
+# key → (page, its filters). The page opens with exactly these filters. The open-flats items name the open statuses (the Supply
+# Tracker's ten tabs), which is also what it lists when no status is picked.
 ATTENTION = {
-    "follow_ups": ("units", {"only": "overdue", "sort": "follow_up:asc"}),
-    "negotiation": ("pipeline", {"stage": "Negotiation", "age": "30"}),
-    "unallocated": ("pipeline", {"owner": "Unallocated"}),
-    "future": ("units", {"stage": FUTURE, "var_max": "0"}),
-    "conflict": ("pipeline", {"conflict": "1"}),
+    "follow_ups": ("units", {"only": "overdue"}),
+    "negotiation": ("units", {"status": "Followup|Negotiation", "age": "30"}),
+    "unallocated": ("units", {"poc": BLANK, "status": OPEN_STATUSES}),
+    "future": ("units", {"status": "Future Prospect", "var_max": "0"}),
+    "conflict": ("units", {"conflict": "1", "status": OPEN_STATUSES}),
     "partial": ("units", {"only": "partial"}),
-    "priority": ("units", {"priority_request": "1"}),
+    "priority": ("units", {"priority_request": "1", "status": OPEN_STATUSES}),
 }
 
 

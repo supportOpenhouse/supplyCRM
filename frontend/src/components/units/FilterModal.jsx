@@ -6,10 +6,10 @@ import { IconClose } from '../icons.jsx';
 import { useModalExit } from '../../utils/useModalExit.js';
 
 /* Direct's Filters modal, driven by a list of fields. State travels in the URL, lists as 'a|b'.
-     { type: 'pick',  key, label, options, placeholder }        multi-select
+     { type: 'pick',  key, label, options, placeholder, clearLabel? }        multi-select
      { type: 'pills', key, label, options: [[value, label]], many?, fallback? }
      { type: 'range', keys: [a, b], label, input?, when?(form) }
-   `options` may name a key of the JSON at optionsUrl (leave it out when no field does). `fallback` is the pill shown on when nothing is picked. */
+   `options` may name a key of the JSON at optionsUrl (leave it out when no field does), or be a function (json, params) => options. `fallback` is the pill shown on when nothing is picked. */
 const keysOf = (f) => f.keys || [f.key];
 const isList = (f) => f.type === 'pick' || f.many;
 export const filterKeys = (fields) => fields.flatMap(keysOf);
@@ -33,12 +33,12 @@ export default function FilterModal({ params, fields, optionsUrl, onApply, onClo
 
   const set = (k, v) => setForm((p) => ({ ...p, [k]: v }));
   const toggle = (k, v) => setForm((p) => ({ ...p, [k]: p[k].includes(v) ? p[k].filter((x) => x !== v) : [...p[k], v] }));
-  const options = (f) => (typeof f.options === 'string' ? opts?.[f.options] || [] : f.options);
+  const options = (f) => (typeof f.options === 'string' ? opts?.[f.options] || [] : typeof f.options === 'function' ? f.options(opts, params) : f.options);
   const n = count(form, fields);
   const apply = () => onApply(Object.fromEntries(fields.flatMap((f) => keysOf(f).map((k) => [k, f.when && !f.when(form) ? '' : [].concat(form[k]).join('|')]))));
 
   const body = (f) => {
-    if (f.type === 'pick') return <SearchableMultiSelect options={options(f)} value={form[f.key]} onChange={(v) => set(f.key, v)} placeholder={opts ? f.placeholder : 'Loading…'} />;
+    if (f.type === 'pick') return <SearchableMultiSelect options={options(f)} value={form[f.key]} onChange={(v) => set(f.key, v)} placeholder={opts || !optionsUrl ? f.placeholder : 'Loading…'} clearLabel={f.clearLabel} />;
     if (f.type === 'pills') {
       return (
         <div className="bhk-pills">

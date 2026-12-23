@@ -9,7 +9,7 @@ FLAT = {"society": "S", "tower": "A", "unit": "1", "partial": False, "city": "No
 
 
 def unit(opened, first="Direct", linked=None, state="open"):
-    return {**FLAT, "id": "X", "opened_at": opened, "state": state, "linked": linked, "records": [{"channel": first}], "stage": "New"}
+    return {**FLAT, "id": "X", "opened_at": opened, "state": state, "linked": linked, "records": [{"channel": first, "kind": "F"}], "stage": "New"}
 
 
 def visit(i, day, status, done=None, token=None, channel="CP"):
@@ -28,18 +28,28 @@ def test():
     assert [x["id"] for x in q["visits_today"]["items"]] == ["a"] and [x["id"] for x in q["visits_overdue"]["items"]] == ["d", "c"] and q["tokens"]["count"] == 0
 
 
-def test_priority_attention():
+def test_attention_counts_match_their_lists():
+    """Every Needs-attention item counts with the filters its link opens: the open-flats items name the open statuses
+    (the same flats the Supply Tracker lists when no status is picked)."""
     from backend.api.home import ATTENTION
-    from backend.api.units import _filter
-    page, filters = ATTENTION["priority"]
-    flat = lambda ref, **kw: {**FLAT, "id": ref, "state": "open", "stage": "Negotiation", "follow_up": None, "owner": "R", "hay": "", "ask": None, "oh_price": None,
-                              "ask_conflict": False, "micro_market": None, "tier": None, "bhk": "3", "stage_at": None, "starred": False, "priority_request": False, **kw}
-    units = [flat("a", priority_request=True), flat("b"), flat("c", priority_request=True, state="lost")]
-    # Home counts with the filter its link opens: same list, same number (the lost flat is in neither)
-    assert page == "units" and filters == {"priority_request": "1"} and [u["id"] for u in _filter(units, filters)] == ["a"]
+    from backend.api import units as api
+    from backend.tests.test_units import tflat
+    open_, lost = tflat("a", "Negotiation", poc=""), tflat("b", "Dead - Sold", poc="")
+    for f in (open_, lost):
+        f.update(priority_request=True, ask_conflict=True)
+    lost["state"] = "lost"
+    units = [open_, lost, tflat("c", "Negotiation", poc="Ravi")]
+    for key in ("unallocated", "priority", "conflict"):
+        page, filters = ATTENTION[key]
+        assert page == "units" and filters["status"] == api.OPEN_STATUSES and [u["id"] for u in api._filter(units, filters)] == ["a"], key
+    assert ATTENTION["follow_ups"] == ("units", {"only": "overdue"}) and set(api.OPEN_STATUSES.split("|")) == set(api.TABS)
+    # every key a Home link uses is one the list reads
+    known = {"q", "city", "mm", "status", "token", "poc", "source", "affordable", "negfloor", "followup", "date", "from", "to",
+             "only", "age", "var_max", "conflict", "priority_request"}
+    assert all(set(f) <= known for _, f in ATTENTION.values())
 
 
 if __name__ == "__main__":
     test()
-    test_priority_attention()
+    test_attention_counts_match_their_lists()
     print("ok")

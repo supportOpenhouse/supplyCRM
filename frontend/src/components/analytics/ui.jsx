@@ -29,7 +29,7 @@ export function Section({ id, title, lede, children, note }) {
 }
 
 // cols: [{ key, label, fmt?, cell?(value,row) → {className?, style?} }]
-// First column is the row label. `totalKey` row is pinned + bold.
+// First column is the row label. `totalKey` row is pinned + bold, labelled ALL.
 export function Table({ rows, cols, rowKey, totalKey, empty = 'No data for this selection.' }) {
   if (!rows?.length) return <div className="empty-state">{empty}</div>;
   return (
@@ -46,7 +46,7 @@ export function Table({ rows, cols, rowKey, totalKey, empty = 'No data for this 
                 const extra = c.cell ? c.cell(v, r) || {} : {};
                 return (
                   <td key={c.key} className={`${i ? 'num' : ''} ${extra.className || ''}`} style={extra.style}>
-                    {c.fmt ? c.fmt(v) : (v ?? '—')}
+                    {!i && totalKey && r[rowKey] === totalKey ? 'ALL' : c.fmt ? c.fmt(v) : (v ?? '—')}
                   </td>
                 );
               })}

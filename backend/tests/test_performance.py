@@ -31,6 +31,26 @@ def test():
     assert p.report([], date(2026, 12, 1), TODAY, True, set())["total"]["tokens"] == [0, 0]
 
 
+def test_people_counts_equal_their_links():
+    """Open flats / Overdue follow-ups per person = the Supply Tracker list their link opens."""
+    from backend.api import performance as api, units as units_api
+    from backend.tests.test_units import tflat
+    real = units_api._today
+    units_api._today = lambda: TODAY
+    try:
+        units = [tflat("a", "Negotiation", poc="Asha", followup="2026-12-01"), tflat("b", "Visit Scheduled", poc="Asha", followup="2026-12-20"),
+                 tflat("c", "Dead - Sold", poc="Asha", followup="2026-12-01"), tflat("d", "Listed", poc="Ravi"), tflat("e", "Negotiation", poc="")]
+        people = api.with_links([{"name": "Asha"}, {"name": "Ravi"}, {"name": "Nobody"}], units, TODAY)
+        for p in people:
+            for k in ("open", "overdue"):
+                assert p[k] == len(units_api._filter(units, p["links"][k])), (p, k)
+        assert [(p["open"], p["overdue"]) for p in people] == [(2, 1), (1, 0), (0, 0)]
+        assert people[0]["links"]["overdue"] == {"poc": "Asha", "status": units_api.OPEN_STATUSES, "followup": "past_due"}
+    finally:
+        units_api._today = real
+
+
 if __name__ == "__main__":
     test()
+    test_people_counts_equal_their_links()
     print("ok")

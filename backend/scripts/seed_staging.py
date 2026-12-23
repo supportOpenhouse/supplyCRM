@@ -1,0 +1,208 @@
+"""Local staging seed: fake data in the throwaway Postgres (localhost:5433) ONLY.
+
+Run: .venv/bin/python -m backend.scripts.seed_staging   (needs bash backend/scripts/throwaway_db.sh first: schemas)
+Applies migrations 001-004, TRUNCATEs every public table in scrm_direct / scrm_props / scrm_cp, inserts a small fake dataset.
+Reads no env and no config: the three URLs are hardcoded and refused unless they are localhost:5433.
+"""
+import json
+import sys
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from urllib.parse import urlparse
+
+import psycopg2
+from psycopg2.extras import Json
+
+URLS = {k: f"postgresql://postgres@localhost:5433/scrm_{k}" for k in ("direct", "props", "cp")}
+MIG = Path(__file__).resolve().parents[1] / "migrations"
+MIGRATIONS = {"direct": ["001_supplycrm_match_decisions.sql", "004_supplycrm_changes.sql"],
+              "props": ["002_supplycrm_price_checks.sql", "003_supplycrm_price_check_listings.sql"], "cp": []}
+
+NOW = datetime.now(timezone.utc).replace(microsecond=0)
+IST_NOW = (NOW + timedelta(hours=5, minutes=30)).replace(tzinfo=None)   # Forms' activity_logs.created_at is naive IST
+TODAY = IST_NOW.date()
+
+
+def d(days):
+    return TODAY + timedelta(days=days)
+
+
+def ago(days, hours=0):
+    return NOW - timedelta(days=days, hours=hours)
+
+
+def ist_ago(days):
+    return IST_NOW - timedelta(days=days)
+
+
+def guard():
+    for k, u in URLS.items():
+        p = urlparse(u)
+        if p.hostname != "localhost" or p.port != 5433 or p.path != f"/scrm_{k}":
+            sys.exit(f"refusing: {k} is not localhost:5433")
+
+
+def ins(cur, table, **cols):
+    cols = {k: (Json(v) if isinstance(v, dict) or k in ('followup_dates', 'managed_team') else v) for k, v in cols.items()}
+    cur.execute(f"INSERT INTO {table} ({', '.join(cols)}) VALUES ({', '.join(['%s'] * len(cols))}) RETURNING *",
+                list(cols.values()))
+    return cur.fetchone()
+
+
+def truncate(conn):
+    with conn.cursor() as cur:
+        cur.execute("SELECT string_agg(quote_ident(tablename), ', ') FROM pg_tables WHERE schemaname = 'public' AND tablename NOT LIKE 'pg\\_stat%'")
+        names = cur.fetchone()[0]
+        if names:
+            cur.execute(f"TRUNCATE {names} RESTART IDENTITY CASCADE")
+
+
+# ---------------------------------------------------------------------------------------------------------------- Direct
+def seed_direct(conn):
+    from psycopg2.extras import RealDictCursor
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    for code in ("N", "G", "GH"):
+        cur.execute("INSERT INTO oh_id_counter (city_code, counter, suffix) VALUES (%s, 0, '')", (code,))
+    admin = ins(cur, "users", email="staging.admin@openhouse.in", name="Staging Admin", phone="9000000001", role="admin", is_active=True, cities=["Noida", "Gurgaon", "Ghaziabad"])
+    mgr = ins(cur, "users", email="meera.manager@openhouse.in", name="Meera Manager", phone="9000000002", role="manager", is_active=True, cities=["Noida"])
+    rm1 = ins(cur, "users", email="ravi.rm@openhouse.in", name="Ravi RM", phone="9000000003", role="rm", is_active=True, cities=["Noida"], manager_ids=[mgr["id"]])
+    rm2 = ins(cur, "users", email="gita.rm@openhouse.in", name="Gita RM", phone="9000000004", role="rm", is_active=True, cities=["Gurgaon"])
+    leads = [  # city, society, tower, unit, bhk, area, price, stage, reason, rm, seller, phone, follow_up
+        ("Noida", "Seed Heights", "T1", "1201", 3, 1650, 18500000, "lead", None, rm1, "Anil Seller", "9000000011", None),
+        ("Noida", "Seed Heights", "T2", "0804", 2, 1150, 12000000, "qualified", None, rm1, "Bina Seller", "9000000012", d(-2)),
+        ("Noida", "Lotus Greens Demo", "A", "0502", 3, 1700, 21000000, "call_not_received", None, rm1, "Chetan Seller", "9000000013", d(0)),
+        ("Noida", "Lotus Greens Demo", "B", "1105", 2, 1100, 11500000, "visit_scheduled", None, rm1, "Dev Seller", "9000000014", None),
+        ("Gurgaon", "Palm Test Residency", "T3", "0903", 3, 1800, 32000000, "lead", None, rm2, "Esha Seller", "9000000015", None),
+        ("Gurgaon", "Palm Test Residency", "T4", "1501", 4, 2400, 45000000, "follow_up", None, rm2, "Farhan Seller", "9000000016", d(-1)),
+        ("Gurgaon", "Palm Test Residency", "T3", "0302", 2, 1200, 15500000, "pipeline", None, rm2, "Gauri Seller", "9000000017", None),
+        ("Ghaziabad", "Sample Vihar", "C", "0601", 2, 1050, 7800000, "lost", "future_prospect", None, "Hari Seller", "9000000018", None),
+        ("Ghaziabad", "Sample Vihar", "D", "0203", 3, 1450, 9900000, "active", None, None, "Isha Seller", "9000000019", None),
+        ("Noida", "Seed Heights", "T1", "0701", 3, 1650, 17800000, "lead", None, None, "Jai Seller", "9000000020", None),   # same flat as a Forms/CP record: match review
+    ]
+    for city, soc, tower, unit, bhk, area, price, stage, reason, rm, seller, phone, fu in leads:
+        row = ins(cur, "inventory", city=city, society=soc, tower=tower, unit_no=unit, bedrooms=bhk, area_sqft=area, price=price, stage=stage, stage_reason=reason,
+                  seller_name=seller, seller_phone=phone, follow_up_at=fu, source="99acres", lead_source="scraper", locality="Test Sector",
+                  listing_link=f"https://example.invalid/{soc.replace(' ', '-').lower()}/{tower}-{unit}", assigned_rm_ids=[rm["id"]] if rm else [],
+                  assigned_mgr_id=mgr["id"] if rm is rm1 else None, created_at=ago(20))
+        ins(cur, "activity_log", actor_user_id=admin["id"], actor_email=admin["email"], entity_type="inventory", entity_id=row["oh_id"], action="stage_changed",
+            field="stage", before_value="lead", after_value=stage, created_at=ago(5))
+    for city, soc, bhk, area, price, acq in [("Noida", "Seed Heights", 3, 1650, 19000000, 17500000), ("Noida", "Seed Heights", 2, 1150, 12500000, 11500000),
+                                              ("Noida", "Lotus Greens Demo", 3, 1700, 22000000, 20000000), ("Gurgaon", "Palm Test Residency", 3, 1800, 33000000, 30500000),
+                                              ("Gurgaon", "Palm Test Residency", 2, 1200, 16000000, 14800000), ("Ghaziabad", "Sample Vihar", 2, 1050, 8200000, 7500000)]:
+        ins(cur, "oh_pricing", source_sheet="staging", city=city, society=soc, society_norm=soc.lower().replace(" ", ""), bhk=bhk, area_sqft=area, price=price, acq_price=acq)
+    ins(cur, "supplycrm_match_decisions", ref_a="OHLND0001", ref_b="OHND9001", verdict="different", snapshot={"note": "staging"}, decided_by=admin["email"])
+    return {"users": 4, "inventory": len(leads), "oh_pricing": 6, "activity_log": len(leads), "supplycrm_match_decisions": 1}
+
+
+# ------------------------------------------------------------------------------------------------------------ Properties
+def seed_props(conn):
+    from psycopg2.extras import RealDictCursor
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    for city, loc, name, mm in [("Noida", "Sector 150", "Seed Heights", "Sector 150"), ("Noida", "Sector 78", "Lotus Greens Demo", "Sector 78"),
+                                 ("Gurgaon", "Sector 65", "Palm Test Residency", "Golf Course Ext"), ("Ghaziabad", "Indirapuram", "Sample Vihar", "Indirapuram"),
+                                 ("Gurgaon", "Sector 82", "Orchid Fake Towers", "Dwarka Expy")]:
+        ins(cur, "master_societies", city=city, locality=loc, society_name=name, micro_market=mm, active=True, latitude=28.5, longitude=77.3, category=1)
+    poc1 = ins(cur, "users", email="pooja.poc@openhouse.in", name="Pooja POC", phone="9000000031", is_active=True, is_admin=False, is_manager=False)
+    poc2 = ins(cur, "users", email="prem.poc@openhouse.in", name="Prem POC", phone="9000000032", is_active=True, is_admin=False, is_manager=False)
+    ins(cur, "users", email="mohan.mgr@openhouse.in", name="Mohan Manager", phone="9000000033", is_active=True, is_manager=True, managed_team=["Pooja POC", "Prem POC"])
+    ins(cur, "users", email="staging.admin@openhouse.in", name="Staging Admin", phone="9000000001", is_active=True, is_admin=True, is_super=True)
+    for em, nm, role in [("pooja.poc@openhouse.in", "Pooja POC", "commenter"), ("prem.poc@openhouse.in", "Prem POC", "commenter"),
+                         ("mohan.mgr@openhouse.in", "Mohan Manager", "manager"), ("staging.admin@openhouse.in", "Staging Admin", "admin")]:
+        ins(cur, "dashboard_users", email=em, name=nm, role=role, added_by="staging")
+
+    # uid, city, society, tower, unit, config, area, ask, assigned_by, extra columns (the stage comes from the timestamps / flags)
+    P = [
+        ("OHND9001", "Noida", "Seed Heights", "T1", "0701", "3 BHK", 1650, 178, "Pooja POC", dict(lead_id="OHLNC0001", schedule_date=d(2), schedule_time="11:00 AM", schedule_submitted_at=ago(1), field_exec="Pooja POC", source="CP Listing", followup_dates=[{"date": d(0).isoformat(), "set_by": "pooja.poc@openhouse.in", "set_at": ago(2).isoformat()}])),
+        ("OHND9002", "Noida", "Seed Heights", "T2", "0804", "2 BHK", 1150, 120, "Pooja POC", dict(schedule_date=d(-3), schedule_submitted_at=ago(6), visit_submitted_at=ago(2), field_exec="Pooja POC", source="Direct", poc_comments="Seller keen, wants 1.3 Cr", poc_comments_at=ago(3), followup_dates=[{"date": d(-4).isoformat(), "set_by": "pooja.poc@openhouse.in", "set_at": ago(6).isoformat()}])),   # follow-up cleared by a later comment
+        ("OHND9003", "Noida", "Lotus Greens Demo", "A", "0502", "3 BHK", 1700, 210, "Pooja POC", dict(schedule_submitted_at=ago(9), visit_submitted_at=ago(7), token_submitted_at=ago(3), token_request_email_sent=True, deal_token_amount=200000, offer_price="195", status_override="Negotiation", status_override_at=ago(5), followup_dates=[{"date": d(-1).isoformat(), "set_by": "pooja.poc@openhouse.in", "set_at": ago(4).isoformat()}], is_high_priority=True)),
+        ("OHND9004", "Noida", "Lotus Greens Demo", "B", "1105", "2 BHK", 1100, 115, "Prem POC", dict(schedule_submitted_at=ago(20), visit_submitted_at=ago(18), token_submitted_at=ago(14), token_request_email_sent=True, token_deal_submitted_at=ago(13), deal_token_amount=250000, token_approval="approved", token_approval_by="rahool@openhouse.in", token_approval_at=ago(13), guaranteed_sale_price=108, source="Direct", offer_price="108")),
+        ("OHGD9005", "Gurgaon", "Palm Test Residency", "T3", "0903", "3 BHK", 1800, 320, "Prem POC", dict(schedule_submitted_at=ago(30), visit_submitted_at=ago(28), token_submitted_at=ago(24), token_request_email_sent=True, token_deal_submitted_at=ago(23), ama_submitted_at=ago(10), ama_date=d(-9), signed_ama_url="https://example.invalid/ama9005.pdf", cp_code="CPSEED01", cp_name="Kiran Partner", cp_phone="9000000041", total_cp_amount=160000, guaranteed_sale_price=305, source="CP Listing", lead_id="OHLGC0002", agreed_brokerage="0.5%")),
+        ("OHGD9006", "Gurgaon", "Palm Test Residency", "T4", "1501", "4 BHK", 2400, 450, "Prem POC", dict(schedule_date=d(0), schedule_time="3:00 PM", schedule_submitted_at=ago(1), field_exec="Prem POC", source="Direct", direct_demand_priority=True, pricing_comments="Ask 4.5 Cr vs OH 4.2 Cr; nearby sold 4.1 Cr", pricing_comments_at=ago(1))),
+        ("OHGD9007", "Gurgaon", "Palm Test Residency", "T3", "0302", "2 BHK", 1200, 155, "Pooja POC", dict(schedule_submitted_at=ago(12), visit_submitted_at=ago(10), is_dead=True, cancel_reason="Seller withdrew", visit_date_history={"cancelled_on": ago(8).isoformat()}, source="Direct")),
+        ("OHGD9008", "Gurgaon", "Orchid Fake Towers", "T1", "1002", "3 BHK", 1750, 260, "Prem POC", dict(schedule_submitted_at=ago(40), visit_submitted_at=ago(38), token_submitted_at=ago(34), token_request_email_sent=True, token_deal_submitted_at=ago(33), deal_token_amount=300000, is_token_refunded=True, status_override="Cancelled Post Token", status_override_at=ago(20), cancel_reason="Buyer backed out", source="Direct")),
+        ("OHND9009", "Noida", "Seed Heights", "T3", "0405", "2 BHK", 1180, 125, "Pooja POC", dict(schedule_submitted_at=ago(15), visit_submitted_at=ago(13), status_override="Future Prospect", status_override_at=ago(9), source="Direct", followup_dates=[{"date": d(5).isoformat(), "set_by": "pooja.poc@openhouse.in", "set_at": ago(9).isoformat()}])),
+        ("OHND9010", "Noida", "Lotus Greens Demo", "C", "0903", "3 BHK", 1720, 215, "Pooja POC", dict(schedule_submitted_at=ago(50), visit_submitted_at=ago(48), token_submitted_at=ago(44), token_request_email_sent=True, token_deal_submitted_at=ago(43), ama_submitted_at=ago(30), ama_date=d(-29), signed_ama_url="https://example.invalid/ama9010.pdf", pending_request_submitted_at=ago(20), final_submitted_at=ago(5), key_handover_date=d(-5), source="Direct", guaranteed_sale_price=205)),   # handover
+        ("OHGZ9011", "Ghaziabad", "Sample Vihar", "C", "0601", "2 BHK", 1050, 78, "Prem POC", dict(schedule_submitted_at=ago(4), visit_submitted_at=ago(2), source="Direct", offer_price="74", poc_comments="Negotiating", poc_comments_at=ago(1))),
+        ("OHGZ9012", "Ghaziabad", "Sample Vihar", "D", "0203", "3 BHK", 1450, 99, "Prem POC", dict(schedule_date=d(1), schedule_time="10:00 AM", schedule_submitted_at=ago(0, 3), field_exec="Prem POC", source="CP Listing", lead_id="OHLGHC0003")),
+        ("OHND9013", "Noida", "Seed Heights", "T2", "1203", "3 BHK", 1660, 182, "Pooja POC", dict(schedule_submitted_at=ago(3), visit_submitted_at=ago(1), source="Direct", is_high_priority=True, followup_dates=[{"date": d(-2).isoformat(), "set_by": "pooja.poc@openhouse.in", "set_at": ago(3).isoformat()}, {"date": "", "set_by": "pooja.poc@openhouse.in", "set_at": ago(1).isoformat()}])),   # follow-up set then cleared
+        ("OHND9014", "Noida", "Lotus Greens Demo", "A", "0101", "2 BHK", 1090, 112, "Prem POC", dict(source="Direct")),                       # nothing scheduled yet
+        ("OHGD9015", "Gurgaon", "Orchid Fake Towers", "T2", "0602", "3 BHK", 1760, 255, "Prem POC", dict(schedule_submitted_at=ago(7), visit_submitted_at=ago(5), token_submitted_at=ago(1), token_request_email_sent=True, source="Direct", deal_token_amount=250000)),   # token requested, not yet approved
+    ]
+    for uid, city, soc, tower, unit, cfg, area, ask, poc, extra in P:
+        ins(cur, "properties", uid=uid, city=city, locality="Test Sector", society_name=soc, tower_no=tower, unit_no=unit, configuration=cfg, area_sqft=area,
+            demand_price=ask, assigned_by=poc, contact_no="90000000%02d" % (50 + int(uid[-2:])), owner_broker_name="Owner " + uid[-2:], created_at=ago(60), **extra)
+    for uid, note, who in [("OHND9002", "Seller wants quick closure, flexible on price.", "Pooja POC"), ("OHND9003", "Token discussed on call, cheque next week.", "Pooja POC"),
+                           ("OHGD9005", "AMA signed; CP brokerage to be billed.", "Prem POC"), ("OHGD9007", "Cancelled: seller changed mind.", "Pooja POC")]:
+        ins(cur, "property_notes", uid=uid, kind="poc", note_date=d(-1), note=note, author_email=who.split()[0].lower() + ".poc@openhouse.in", author_name=who, source="dashboard")
+    for uid, action, cat, actor, dash in [("OHND9002", "visit_submitted", "visit", "Pooja POC", "Forms"), ("OHND9003", "email_token_request", "token", "Pooja POC", "Forms"),
+                                           ("OHGD9005", "ama_signed", "ama", "Prem POC", "Forms"), ("OHND9002", "poc_comment", "comment", "Pooja POC", "Supply Tracker"),
+                                           ("OHGD9007", "visit_cancelled", "visit", "Pooja POC", "Supply Tracker")]:
+        ins(cur, "activity_logs", uid=uid, action=action, category=cat, actor_email=actor.split()[0].lower() + ".poc@openhouse.in", actor_name=actor,
+            details={"seed": True}, created_at=ist_ago(2), dashboard=dash)
+    # the properties trigger made cp_inventory_status rows from lead_id; two flats point at CP submissions (OHLNC0001 / OHLGC0002 are valid CP ids)
+    cur.execute("SELECT uid, cp_id, valid_cp_id FROM cp_inventory_status WHERE valid_cp_id")
+    valid = [r["uid"] for r in cur.fetchall()]
+    cur.execute("SELECT count(*) AS n FROM cp_inventory_status")
+    return {"master_societies": 5, "users": 4, "dashboard_users": 4, "properties": len(P), "property_notes": 4, "activity_logs": 5,
+            "cp_inventory_status": cur.fetchone()["n"], "_valid_cp_ids": valid}
+
+
+# ------------------------------------------------------------------------------------------------------------------- CP
+def seed_cp(conn):
+    from psycopg2.extras import RealDictCursor
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    city = {n: ins(cur, "cities", name=n, rm_name="Seed RM", rm_phone="9000000061")["id"] for n in ("Noida", "Gurgaon", "Ghaziabad")}
+    rm = ins(cur, "rms", name="Rita CP-RM", phone="9000000062", email="rita.rm@openhouse.in", is_active=True, city_id=city["Noida"], city="Noida", is_manager=False)
+    mgr = ins(cur, "rms", name="Manoj CP-Manager", phone="9000000063", email="manoj.mgr@openhouse.in", is_active=True, city_id=city["Noida"], city="Noida", is_manager=True)
+    cp1 = ins(cur, "channel_partners", cp_code="CPSEED01", name="Kiran Partner", phone="9000000041", company="Kiran Realty", city_id=city["Gurgaon"], city="Gurgaon", is_active=True, role="cp", rm_id=rm["id"])
+    cp2 = ins(cur, "channel_partners", cp_code="CPSEED02", name="Lata Partner", phone="9000000042", company="Lata Estates", city_id=city["Noida"], city="Noida", is_active=True, role="cp", rm_id=rm["id"])
+    ins(cur, "channel_partners", cp_code="CPADMIN1", name="Staging CP Admin", phone="9000000043", is_active=True, is_admin=True, role="admin", email="staging.admin@openhouse.in")
+    soc = {n: ins(cur, "societies_irr", name=n, city_id=city[c], city=c)["id"] for n, c in [("Seed Heights", "Noida"), ("Palm Test Residency", "Gurgaon"), ("Sample Vihar", "Ghaziabad")]}
+    ins(cur, "society_rm_mappings", society_id=soc["Seed Heights"], rm_id=rm["id"], society="Seed Heights")
+    S = [  # cp, society, city, tower, unit, bhk, sqft, ask, status, public_id, forms_uid, reason
+        (cp2, "Seed Heights", "Noida", "T1", "0701", 3, 1650, 17800000, "Visit Scheduled", "OHLNC0001", "OHND9001", None),
+        (cp1, "Palm Test Residency", "Gurgaon", "T3", "0903", 3, 1800, 32000000, "Offer", "OHLGC0002", "OHGD9005", None),
+        (cp1, "Sample Vihar", "Ghaziabad", "D", "0203", 3, 1450, 9900000, "Visit Scheduled", "OHLGHC0003", "OHGZ9012", None),
+        (cp2, "Seed Heights", "Noida", "T2", "0501", 2, 1150, 12500000, "Submitted", "OHLNC0004", None, None),
+        (cp2, "Seed Heights", "Noida", "T3", "0911", 3, 1650, 18200000, "Visit Requested", "OHLNC0005", None, None),
+        (cp1, "Palm Test Residency", "Gurgaon", "T4", "0402", 2, 1210, 15000000, "Price Rejected", "OHLGC0006", None, "Price too high"),
+    ]
+    for i, (cp, socn, c, tower, unit, bhk, sqft, ask, status, pid, fuid, reason) in enumerate(S):
+        s = ins(cur, "submissions", cp_id=cp["id"], society_id=soc[socn], society_name=socn, society=socn, city=c, city_id=city[c], tower=tower, unit_no=unit, bhk=bhk, sqft=sqft,
+                asking_price=ask, status=status, status_reason=reason, public_id=pid, forms_uid=fuid, seller_name="CP Seller %d" % (i + 1), seller_phone="-", submitted_at=ago(25 - i * 3),
+                listing_rm_id=rm["id"], assigned_rm_id=rm["id"], field_exec_name="Pooja POC" if fuid else None)
+        ins(cur, "submission_events", submission_id=s["id"], actor_cp_id=cp["id"], kind="status", from_status=None, to_status="Submitted", created_at=ago(25 - i * 3))
+        if status not in ("Submitted",):
+            ins(cur, "submission_events", submission_id=s["id"], actor_rm_id=rm["id"], kind="status", from_status="Submitted", to_status=status, created_at=ago(20 - i * 3))
+    ins(cur, "activity_log", actor_id=rm["id"], actor_type="rm", action="login", category="auth", dashboard="CP Portal", details={"seed": True})
+    return {"cities": 3, "rms": 2, "channel_partners": 3, "societies_irr": 3, "society_rm_mappings": 1, "submissions": len(S), "submission_events": 11, "activity_log": 1}
+
+
+def main():
+    guard()
+    out = {}
+    for key, fn in (("direct", seed_direct), ("props", seed_props), ("cp", seed_cp)):
+        conn = psycopg2.connect(URLS[key])
+        try:
+            with conn:
+                with conn.cursor() as cur:
+                    for m in MIGRATIONS[key]:
+                        cur.execute((MIG / m).read_text())
+                truncate(conn)
+                out[key] = fn(conn)
+        finally:
+            conn.close()
+    valid = out["props"].pop("_valid_cp_ids")
+    for k, v in out.items():
+        print(f"{k}: " + ", ".join(f"{t}={n}" for t, n in v.items()))
+    print("cp_inventory_status with valid_cp_id:", valid)
+    print("""uids: OHND9001 scheduled + CP-linked (OHLNC0001) + follow-up due today | OHND9002 visit done, follow-up cleared by a later comment |
+  OHND9003 token requested + Negotiation override + starred + overdue follow-up | OHND9004 token approved | OHGD9005 AMA signed + CP deal (CPSEED01) |
+  OHGD9006 scheduled today + direct_demand_priority + pricing comments | OHGD9007 is_dead (visit cancelled) | OHGD9008 Cancelled Post Token (is_token_refunded) |
+  OHND9009 Future Prospect | OHND9010 handover | OHGZ9011 visit done + offer | OHGZ9012 CP-linked scheduled | OHND9013 follow-up set then cleared + starred |
+  OHND9014 no visit | OHGD9015 token requested, approval pending. The Direct lead for Seed Heights T1 0701 is the same flat as OHND9001 / CP OHLNC0001 (match review).
+  Login: staging.admin@openhouse.in (Direct admin, Forms admin, Tracker admin, CP admin).""")
+
+
+if __name__ == "__main__":
+    main()

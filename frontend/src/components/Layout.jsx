@@ -5,10 +5,10 @@ import { useTheme } from '../contexts/ThemeContext.jsx';
 import BusyOverlay from './BusyOverlay.jsx';
 import LoadingVeil from './LoadingVeil.jsx';
 import { isFestive } from '../utils/festive.js';
-import { IconHome, IconPipeline, IconVisit, IconQualified, IconToken, IconUsers, IconTicketTag, IconTasks, IconMoney, IconReport, IconSun, IconMoon, IconMenu, IconLogout, IconChevron, IconPhone, IconLogs } from './icons.jsx';
+import { IconHome, IconVisit, IconQualified, IconToken, IconUsers, IconTicketTag, IconTasks, IconMoney, IconReport, IconSun, IconMoon, IconMenu, IconLogout, IconChevron, IconPhone, IconLogs } from './icons.jsx';
 
 // Modules ported from Direct / CP portals get a nav entry + TITLES key here.
-const TITLES = { home: 'Home', pipeline: 'Pipeline', units: 'Units', visits: 'Visits', 'price-checks': 'Price checks', 'match-review': 'Match review', approvals: 'Approvals', payouts: 'CP payouts', partners: 'Channel partners', performance: 'Performance', analytics: 'Analytics', logs: 'Logs', team: 'Team', profile: 'My Profile' };
+const TITLES = { home: 'Home', units: 'Supply Tracker', visits: 'Visits', 'price-checks': 'Price checks', 'match-review': 'Match review', approvals: 'Approvals', payouts: 'CP payouts', partners: 'Channel partners', performance: 'Performance', analytics: 'Analytics', logs: 'Logs', team: 'Team', profile: 'My Profile' };
 
 function initials(name, email) {
   const s = (name || (email || '').split('@')[0] || '').trim();
@@ -80,8 +80,7 @@ export default function Layout() {
         <nav className="sidebar-nav">
           {section('Work', [
             { to: '/home', page: 'home', label: 'Home', Icon: IconHome },
-            { to: '/pipeline', page: 'pipeline', label: 'Pipeline', Icon: IconPipeline },
-            { to: '/units', page: 'units', label: 'Units', Icon: IconTicketTag },
+            { to: '/units', page: 'units', label: 'Supply Tracker', Icon: IconTicketTag },
             { to: '/visits', page: 'visits', label: 'Visits', Icon: IconVisit },
             { to: '/price-checks', page: 'price_checks', label: 'Price checks', Icon: IconPhone },
             { to: '/match-review', page: 'match_review', label: 'Match review', Icon: IconQualified },

@@ -15,7 +15,7 @@ from . import people
 
 EVERYONE, MANAGERS, ADMINS = "everyone", "managers", "admins"
 PAGES: dict[str, set[str]] = {
-    **{p: {EVERYONE} for p in ("home", "units", "pipeline", "visits", "price_checks")},
+    **{p: {EVERYONE} for p in ("home", "units", "visits", "price_checks")},
     "performance": {MANAGERS},
     **{p: {ADMINS} for p in ("analytics", "approvals", "payouts", "partners", "match_review", "logs", "team")},
 }

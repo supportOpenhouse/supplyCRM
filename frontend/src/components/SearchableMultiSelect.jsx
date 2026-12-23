@@ -11,7 +11,7 @@ const LIST_CAP = 200;
  * fields like society on Add Inventory).
  */
 export default function SearchableMultiSelect({
-  options, value, onChange, placeholder = 'Select…', disabled = false, single = false, chips = true,
+  options, value, onChange, placeholder = 'Select…', disabled = false, single = false, chips = true, clearLabel,
 }) {
   // Options may be plain strings or { value, label } objects. Normalize to
   // objects internally; `value`/`onChange` always speak in `value`s (the string
@@ -96,7 +96,7 @@ export default function SearchableMultiSelect({
         <div ref={menuRef} className="sms-menu" style={{ position: 'fixed', left: pos.left, top: pos.top, width: pos.width, maxHeight: pos.maxHeight }}>
           {selectedCount > 0 && (
             <button type="button" className="sms-clear" onClick={() => { onChange(single ? '' : []); if (single) setOpen(false); }}>
-              {single ? 'Clear selection' : `Clear ${selectedCount} selected`}
+              {single ? 'Clear selection' : clearLabel || `Clear ${selectedCount} selected`}
             </button>
           )}
           <div className="sms-list">

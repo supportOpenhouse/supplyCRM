@@ -12,7 +12,7 @@ export default function CityStrip({ params, set, children }) {
     <>
       {children}
       <SlideTabs className="view-toggle hm-city">
-        {['', ...CITIES].map((c) => <button key={c} type="button" className={city === c ? 'on' : ''} onClick={() => set({ city: c })}>{c || 'All'}</button>)}
+        {['', ...CITIES].map((c) => <button key={c} type="button" className={city === c ? 'on' : ''} onClick={() => set({ city: c })}>{c || 'ALL'}</button>)}
       </SlideTabs>
     </>, slot);
 }
