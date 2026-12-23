@@ -94,14 +94,12 @@ function Grid({ cols, rows, empty }) {
   );
 }
 
-function Society({ u }) {
-  const [tab, setTab] = useState('price');
+function Society({ u, tab }) {
   const { sizes, homes, locality, possession_year: year } = u.society_info;
   // The price row behind the OH price: same size of home, nearest area. Without a match there is nothing to compare with.
   const row = u.oh_price ? sizes.filter((s) => s.bhk === u.bhk).reduce((a, b) => (!a || Math.abs(b.area - u.area) < Math.abs(a.area - u.area) ? b : a), null) : null;
   return (
     <>
-      <Pills label="Society and pricing" value={tab} onPick={setTab} items={[['price', 'Pricing'], ['sizes', 'Sizes in society', sizes.length], ['homes', 'Our inventory', homes.length]]} />
       {tab === 'price' && <Fields rows={[
         ['Selling price', row && formatPrice(row.price)], ['Selling rate / sq ft', row && perSqft(row.price, row.area)], ['OH Price', formatPrice(u.oh_price)], ['Priced size', row && sqft(row.area)],
         ['Ask', formatPrice(u.ask)], ['Ask vs OH Price', gap(u.ask, u.oh_price)], ['Ask vs selling', row && gap(u.ask, row.price)], ['Tier', u.tier && `L${u.tier}`],
@@ -149,6 +147,7 @@ export default function UnitDropdown({ id, onChange }) {
   const { data: u, error, reload } = useGet(`/api/units/${encodeURIComponent(id)}`, true);
   const [tab, setTab] = useState('timeline');
   const [kind, setKind] = useState('all');                  // the Timeline filter
+  const [view, setView] = useState('price');                // Society & pricing: Pricing / Sizes in society / Our inventory
   const visit = u?.linked?.visit;                          // the flat's current Forms record
   const forms = !!visit && !visit.startsWith('LEGACY-');   // the Tracker shows Mails / Seller App on non-legacy rows only
   // both read when the row opens (the Tracker does too): the notes thread (its count is on the tab), and the mails, whose tab
@@ -167,9 +166,12 @@ export default function UnitDropdown({ id, onChange }) {
   return (
     <div className="ud">
       <div className="ud-head">
-        <Pills label="Lead sections" items={TABS} value={tab} onPick={(k) => { if (k !== tab) setKind('all'); setTab(k); }} />
+        <Pills label="Lead sections" items={TABS} value={tab} onPick={(k) => { if (k !== tab) { setKind('all'); setView('price'); } setTab(k); }} />
       </div>
-      <div className={tab === 'timeline' ? 'ud-head' : 'ud-head ud-head-end'}>
+      {/* a tab's own pills share the tool row: the Timeline filter, Society & pricing's views */}
+      <div className={tab === 'timeline' || tab === 'society' ? 'ud-head' : 'ud-head ud-head-end'}>
+        {tab === 'society' && <Pills label="Society and pricing" value={view} onPick={setView}
+          items={[['price', 'Pricing'], ['sizes', 'Sizes in society', u.society_info.sizes.length], ['homes', 'Our inventory', u.society_info.homes.length]]} />}
         {tab === 'timeline' && <Pills label="Filter timeline" value={kind} onPick={setKind} items={[['all', 'ALL', u.activity.length], ['call', 'Calls', count('call')], ['note', 'Comments', count('note')], ['stage', 'Stages & updates', count('stage')]]} />}
         <div className="ud-tools">
           <StatusField id={u.id} onChange={changed} />
@@ -181,7 +183,7 @@ export default function UnitDropdown({ id, onChange }) {
       {tab === 'details' && <Details u={u} />}
       {tab === 'qual' && <Qualification u={u} />}
       {tab === 'calls' && <Calls u={u} />}
-      {tab === 'society' && <Society u={u} />}
+      {tab === 'society' && <Society u={u} tab={view} />}
       {tab === 'visit' && <Visit u={u} />}
       {tab === 'notes' && <Notes id={u.id} data={notes.data} error={notes.error} reload={notes.reload} onChange={changed} />}
       {tab === 'edits' && <FieldEdits id={u.id} onChange={changed} />}

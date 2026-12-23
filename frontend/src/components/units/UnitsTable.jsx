@@ -68,7 +68,7 @@ export default function UnitsTable({ items, sort, onSort, onChange, empty = 'No 
   return (
     <div className="inv-table-wrap">
       <table className="inv-table un-table">
-        <SortHead cols={COLS} sort={sort} fallback="stage_at:desc" onSort={onSort} />
+        <SortHead cols={COLS} sort={sort} fallback="id:asc" onSort={onSort} />
         <tbody>
           {items.map((u) => (
             <Fragment key={u.id}>

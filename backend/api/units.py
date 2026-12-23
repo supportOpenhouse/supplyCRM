@@ -283,6 +283,8 @@ _SORTS["status"] = lambda u: TABS.index(u["status"]) if u["status"] in TABS else
 # The Supply CRM table's own columns sort as the old Units list did: on the values their cells show, not through _tracker_key.
 # Blanks go last going up (Ask / OH price: blank = 0). Next date = the follow-up, or the visit while one is booked.
 _PLAIN = {
+    # the default (user, Dec 23): OH IDs ascending (prefix A-Z, then the number as a number), LEGACY-* IDs after them
+    "id": lambda u: (u["id"].startswith("LEGACY-"), *_id_parts(u["id"])),
     "society": lambda u: (u["society"] or "").lower(),
     "stage_at": lambda u: u["stage_at"] or datetime.max.replace(tzinfo=timezone.utc),
     "ask": lambda u: u["ask"] or 0,
@@ -291,11 +293,17 @@ _PLAIN = {
 }
 
 
+def _id_parts(ref: str) -> tuple:
+    """'OHGD1832' -> ('OHGD', 1832): the letters, then the digits as a number (so 9999 sorts before 10000)."""
+    m = re.match(r"(\D*)(\d*)", ref)
+    return m.group(1), int(m.group(2) or 0), ref
+
+
 def _sorted(units):
-    """Default = In stage, newest first (the old Units list)."""
-    key, _, direction = (request.args.get("sort") or "stage_at:desc").partition(":")
+    """Default = OH ID ascending, LEGACY-* after (no header shows it: the ID sits under the society name)."""
+    key, _, direction = (request.args.get("sort") or "id:asc").partition(":")
     if key not in _SORTS and key not in _PLAIN:
-        key, direction = "stage_at", "desc"
+        key, direction = "id", "asc"
     by = _PLAIN.get(key) or (lambda u: _tracker_key(_SORTS[key](u)))
     return sorted(units, key=by, reverse=direction == "desc")
 

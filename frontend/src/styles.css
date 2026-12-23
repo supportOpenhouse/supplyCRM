@@ -2220,7 +2220,6 @@ button.cpm-item { width: 100%; text-align: left; font: inherit; color: inherit; 
 .ud-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .ud-pills { max-width: 100%; overflow-x: auto; }
 .ud-pills .tab { flex: none; white-space: nowrap; }
-.ud > .ud-pills { margin-bottom: 12px; }
 .ud-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px 20px; margin-bottom: 12px; }
 .ud-fields > div { min-width: 0; }
 .ud-val { font-weight: 600; margin-top: 3px; }

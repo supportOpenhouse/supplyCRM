@@ -253,9 +253,11 @@ def test_list_endpoint():
         # nothing picked = ALL (every status), In stage newest first; the tiles count as if no status were picked
         flats[0]["stage_at"], flats[1]["stage_at"], flats[2]["stage_at"] = NOW - timedelta(days=3), NOW, NOW - timedelta(days=1)
         flats[2]["partial"] = True
-        r = client.get("/api/units", headers=h).get_json()
+        r = client.get("/api/units?sort=stage_at:desc", headers=h).get_json()
         assert [i["id"] for i in r["items"]] == ["B", "C", "A", "D", "G"], [i["id"] for i in r["items"]]
-        assert [i["id"] for i in client.get("/api/units?sort=bogus", headers=h).get_json()["items"]] == ["B", "C", "A", "D", "G"]
+        # no sort / an unknown sort = the default, by ID
+        assert [i["id"] for i in client.get("/api/units?sort=bogus", headers=h).get_json()["items"]] == ["A", "B", "C", "D", "G"]
+        assert [i["id"] for i in client.get("/api/units", headers=h).get_json()["items"]] == ["A", "B", "C", "D", "G"]
         # the table's own columns sort as the old list did: Next date puts blanks last going up; Society sorts on the name its cell shows
         order = lambda sort: [i["id"] for i in client.get(f"/api/units?sort={sort}", headers=h).get_json()["items"]]
         flats[1]["follow_up"], flats[3]["follow_up"] = api._today() + timedelta(days=2), api._today() + timedelta(days=1)
@@ -279,6 +281,14 @@ def test_list_endpoint():
     finally:
         api._data = real
         throwaway.reset()
+
+
+def test_default_order():
+    """The list's default order (user, Dec 23): OH IDs ascending, prefix A-Z then number; LEGACY-* IDs after every OH ID."""
+    from backend.api import units as api
+    ids = ["LEGACY-0010", "OHND1001", "OHGD10000", "LEGACY-0002", "OHGHC1095", "OHGD999", "OHGC2001"]
+    assert sorted(ids, key=lambda i: api._PLAIN["id"]({"id": i})) == [
+        "OHGC2001", "OHGD999", "OHGD10000", "OHGHC1095", "OHND1001", "LEGACY-0002", "LEGACY-0010"]
 
 
 def test_detail_without_forms_row():
@@ -352,6 +362,6 @@ def test_late_change_is_reread():
 
 
 if __name__ == "__main__":
-    for f in (test_normalising, test_test_records_are_dropped, test_tracker_status, test_forms_dates, test_tracker_row, test_tracker_filters, test_list_endpoint, test_grouping, test_stage_rules, test_linked_source, test_prices_and_flags, test_detail_without_forms_row, test_patch_one, test_fetch_one, test_late_change_is_reread):
+    for f in (test_normalising, test_test_records_are_dropped, test_tracker_status, test_forms_dates, test_tracker_row, test_tracker_filters, test_list_endpoint, test_default_order, test_grouping, test_stage_rules, test_linked_source, test_prices_and_flags, test_detail_without_forms_row, test_patch_one, test_fetch_one, test_late_change_is_reread):
         f()
     print("ok")
