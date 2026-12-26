@@ -10,12 +10,12 @@ import os
 from datetime import date, datetime
 from decimal import Decimal
 
-from flask import Flask, jsonify
+from flask import Flask, has_request_context, jsonify, request
 from flask.json.provider import DefaultJSONProvider
 from flask_compress import Compress
 from flask_cors import CORS
 
-from . import config
+from . import config, direct
 from .api import analytics as analytics_api
 from .api import approvals as approvals_api
 from .api import auth as auth_api
@@ -40,13 +40,14 @@ logging.basicConfig(level=getattr(logging, config.LOG_LEVEL, logging.INFO))
 
 
 class _JSONProvider(DefaultJSONProvider):
-    """NUMERIC → JSON numbers; datetimes/dates → ISO-8601 (Flask's default is RFC 822)."""
+    """NUMERIC → JSON numbers; datetimes/dates → ISO-8601 (Flask's default is RFC 822), except under /api/direct/: the copied
+    screens get Direct's own form, Flask's default, which reads a naive time as UTC (ISO without an offset reads as local)."""
 
     @staticmethod
     def default(o):
         if isinstance(o, Decimal):
             return int(o) if o == o.to_integral_value() else float(o)
-        if isinstance(o, (datetime, date)):
+        if isinstance(o, (datetime, date)) and not (has_request_context() and request.path.startswith("/api/direct/")):
             return o.isoformat()
         return DefaultJSONProvider.default(o)
 
@@ -95,6 +96,7 @@ def create_app() -> Flask:
     app.register_blueprint(price_checks_api.bp)
     app.register_blueprint(logs_api.bp)
     app.register_blueprint(team_api.bp)
+    direct.register(app)
 
     # The slow caches are kept warm per worker by gunicorn.conf.py (post_worker_init), never here: see there.
     return app

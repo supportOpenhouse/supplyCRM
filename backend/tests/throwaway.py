@@ -3,15 +3,19 @@
 use()    points backend.db's getters (get_conn, get_props_conn, get_props_write_conn, get_cp_conn, get_cp_write_conn) at scrm_direct /
          scrm_props / scrm_cp, and re-points every already-imported backend.* module that did `from ..db import get_x`.
          Also sets config.DATABASE_URL / PROPERTIES_DB_URL / CP_DB_URL / CP_WRITE_DB_URL, and blanks every outside service's
-         config (Meetings / TMD DBs, legacy sheet, TMD API, Gmail, Interakt, Cloudinary). Raises unless every host is localhost / 127.0.0.1.
+         config (Meetings / TMD DBs, legacy sheet, TMD API, Gmail, Interakt, Cloudinary; Direct's Forms, Bonvoice and inbound
+         tokens). Raises unless every host is localhost / 127.0.0.1.
 reset()  truncates every table in the three databases.
 seed(db, table, **cols) -> row dict (INSERT ... RETURNING *); one(db, sql, params) -> row dict or None.
+bearer(email) -> the Authorization header of a signed-in email; no_http() makes every outside HTTP call fail the test.
 db is "direct" | "props" | "cp". Run the self-check: python -m backend.tests.throwaway
 """
 import sys
+import urllib.request
 from urllib.parse import urlparse
 
 import psycopg2
+import requests
 from psycopg2 import sql
 from psycopg2.extras import Json, RealDictCursor
 
@@ -48,6 +52,11 @@ def use(**urls):
     # no test reaches a real service: a test that needs one of these sets its own (fake) value after use()
     config.LEGACY_SHEET_URL = config.TMD_API_URL = config.TMD_SUPPLY_KEY = config.GOOGLE_SERVICE_ACCOUNT_JSON = config.INTERAKT_API_KEY = ""
     config.CLOUDINARY_CLOUD_NAME = config.CLOUDINARY_UPLOAD_PRESET = ""
+    # Direct's own settings (backend/direct/config.py reads every other name from ours, so those are done above)
+    from backend.direct import config as direct_config
+    direct_config.FORMS_APP_URL = direct_config.INTERNAL_API_KEY = direct_config.SYNC_TOKEN = direct_config.AI_CALLS_TOKEN = ""
+    direct_config.BONVOICE_USERNAME = direct_config.BONVOICE_PASSWORD = direct_config.BONVOICE_TOKEN = ""
+    direct_config.BONVOICE_DID = direct_config.BONVOICE_WEBHOOK_SECRET = ""
     fakes = {"get_conn": lambda: _connect("direct"),
              "get_props_conn": lambda: _connect("props", readonly=True),
              "get_props_write_conn": lambda: _connect("props"),
@@ -90,6 +99,22 @@ def one(db: str, sql: str, params=()) -> dict | None:
         row = cur.fetchone()
     conn.close()
     return row
+
+
+def bearer(email: str) -> dict:
+    """Authorization header for `email`, as our sign-in issues it."""
+    from backend.api import auth
+    return {"Authorization": "Bearer " + auth._issue_jwt({"email": email, "name": "x"})}
+
+
+def _refuse_http(*a, **k):
+    raise AssertionError("a test reached outside HTTP")
+
+
+def no_http():
+    """From now on every requests / urllib call fails the test instead of leaving the machine. Returns the refusing stub."""
+    requests.post = requests.get = requests.request = urllib.request.urlopen = _refuse_http
+    return _refuse_http
 
 
 def test_throwaway_guard():

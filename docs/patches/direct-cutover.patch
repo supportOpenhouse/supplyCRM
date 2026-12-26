@@ -1,0 +1,63 @@
+diff --git a/backend/app.py b/backend/app.py
+index e0b1f18..aa270dd 100644
+--- a/backend/app.py
++++ b/backend/app.py
+@@ -9,7 +9,7 @@ import logging
+ import os
+ from decimal import Decimal
+ 
+-from flask import Flask, jsonify
++from flask import Flask, jsonify, request
+ from flask.json.provider import DefaultJSONProvider
+ from flask_compress import Compress
+ from flask_cors import CORS
+@@ -49,6 +49,26 @@ from .db import get_conn, get_props_conn
+ 
+ logging.basicConfig(level=getattr(logging, config.LOG_LEVEL, logging.INFO))
+ 
++# Swap day: with EDITS_MOVED=1 every write is refused, except these: sign-in, the addresses other services call
++# (those are re-pointed to Supply CRM by changing the caller), and what did not move: tickets, the dialer, Live Calls.
++_STILL_OPEN = frozenset({
++    "/api/auth/google",
++    "/api/bonvoice/webhook",
++    "/api/ai-calls/ingest",
++    "/api/sync/sheet",
++    "/api/sync/oh-pricing",
++    "/api/visits/forms-webhook",
++})
++_NOT_MOVED = ("/api/tickets/", "/api/dialer/", "/api/live-calls/")
++
++
++def _edits_moved():
++    if os.environ.get("EDITS_MOVED") != "1" or request.method in ("GET", "HEAD", "OPTIONS"):
++        return None
++    if request.path in _STILL_OPEN or request.path == "/api/tickets" or request.path.startswith(_NOT_MOVED):
++        return None
++    return jsonify({"error": "This moved to Supply CRM"}), 410
++
+ 
+ def create_app() -> Flask:
+     if not config.JWT_SECRET:
+@@ -61,6 +81,7 @@ def create_app() -> Flask:
+     app.json = _JSONProvider(app)
+     CORS(app, origins=[config.FRONTEND_ORIGIN], supports_credentials=False)
+     Compress(app)  # default config: gzip application/json (and friends) >500 bytes
++    app.before_request(_edits_moved)
+ 
+     @app.get("/api/health")
+     def health():
+diff --git a/backend/scripts/run_all_crons.py b/backend/scripts/run_all_crons.py
+index e904229..0512e87 100644
+--- a/backend/scripts/run_all_crons.py
++++ b/backend/scripts/run_all_crons.py
+@@ -42,6 +42,10 @@ def main() -> int:
+     ]
+     failed = []
+     for name, job in jobs:
++        switch = "JOB_" + name.upper().replace("-", "_")   # =0 once Supply CRM runs this job; unset = runs here
++        if os.environ.get(switch) == "0":
++            log.info("── %s: skipped (%s=0)", name, switch)
++            continue
+         log.info("── %s: start", name)
+         try:
+             rc = job()

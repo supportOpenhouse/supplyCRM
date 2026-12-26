@@ -50,6 +50,37 @@ services:
       # Price check popup in the Supply Closure Tracker: same value as the Tracker's SUPPLY_CRM_KEY.
       - key: SUPPLY_CRM_KEY
         sync: false
+      # Direct Inventory screens: the guarded sync / assign routes stay off unless these match the cron supply-crm-direct-crons.
+      - key: JOB_DIRECT_SUPPLY_SYNC
+        sync: false
+      - key: JOB_DIRECT_ASSIGN_MISSING
+        sync: false
+      # The rest of the Direct Inventory screens' settings: copy from Direct's Render web service; leave unset what Direct leaves unset.
+      - key: CP_INVENTORY_TABLE   # unset = submissions
+        sync: false
+      - key: FORMS_APP_URL   # visit booking / reschedule / cancel call Forms: REAL visits
+        sync: false
+      - key: INTERNAL_API_KEY   # Forms' external API key
+        sync: false
+      - key: BONVOICE_BASE_URL   # click-to-call and "Sync from Bonvoice": REAL calls
+        sync: false
+      - key: BONVOICE_USERNAME
+        sync: false
+      - key: BONVOICE_PASSWORD
+        sync: false
+      - key: BONVOICE_TOKEN
+        sync: false
+      - key: BONVOICE_DID
+        sync: false
+      - key: BONVOICE_CHANNEL_ID   # unset = 1
+        sync: false
+      # Inbound addresses: each is set ONLY on the day its caller is re-pointed here (docs/phase2-cutover.md step 3). Unset = refused.
+      - key: BONVOICE_WEBHOOK_SECRET   # ?token= on /api/direct/bonvoice/webhook; unset = every callback refused
+        sync: false
+      - key: AI_CALLS_TOKEN   # calling-console's DI_AI_CALLS_TOKEN; unset = 503
+        sync: false
+      - key: SYNC_TOKEN   # the Apps Scripts' X-Sync-Token; unset = 401
+        sync: false
   - type: cron
     name: supply-crm-price-checks
     env: python
@@ -90,4 +121,49 @@ services:
       - key: PROPERTIES_DB_URL
         sync: false
       - key: TEST_WHATSAPP_TO   # where test flats' (OHGC1001, OHGD1818) reminders go; unset = not sent
+        sync: false
+  # Direct Inventory's jobs. CREATE IT SUSPENDED. Each JOB_DIRECT_* is set to "1" only on that job's swap day (docs/phase2-cutover.md),
+  # after Direct's own run of it is off. The web service needs the same JOB_DIRECT_SUPPLY_SYNC / JOB_DIRECT_ASSIGN_MISSING values
+  # for the screens' guarded routes.
+  - type: cron
+    name: supply-crm-direct-crons
+    env: python
+    region: singapore
+    plan: starter
+    rootDir: backend
+    schedule: "*/10 * * * *"
+    buildCommand: pip install -r requirements.txt
+    startCommand: cd .. && python -m backend.jobs direct
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: DATABASE_URL
+        sync: false
+      - key: PROPERTIES_DB_URL
+        sync: false
+      - key: CP_DB_URL
+        sync: false
+      - key: MEETINGS_DATABASE_URL
+        sync: false
+      - key: BONVOICE_BASE_URL   # the call-log pull that rides on supply-sync
+        sync: false
+      - key: BONVOICE_USERNAME
+        sync: false
+      - key: BONVOICE_PASSWORD
+        sync: false
+      - key: BONVOICE_TOKEN
+        sync: false
+      - key: BONVOICE_DID
+        sync: false
+      - key: BONVOICE_SYNC_LOOKBACK_DAYS
+        sync: false
+      - key: JOB_DIRECT_SUPPLY_SYNC
+        sync: false
+      - key: JOB_DIRECT_ASSIGN_MISSING
+        sync: false
+      - key: JOB_DIRECT_BACKFILL_LOCALITY
+        sync: false
+      - key: JOB_DIRECT_AI_CALL_PUSH
+        sync: false
+      - key: JOB_DIRECT_MEETING_CALLS
         sync: false

@@ -102,6 +102,20 @@ def google_login():
     return jsonify({"token": _issue_jwt(user), "user": _public_user(user)})
 
 
+def bearer_email():
+    """(email, None) from the request's bearer token, or (None, the 401 answer). Also used by direct/api/auth.py."""
+    auth = request.headers.get("Authorization", "")
+    if not auth.startswith("Bearer "):
+        return None, (jsonify({"error": "missing bearer token"}), 401)
+    try:
+        payload = jwt.decode(auth[len("Bearer "):], config.JWT_SECRET, algorithms=[config.JWT_ALGORITHM])
+    except jwt.ExpiredSignatureError:
+        return None, (jsonify({"error": "token expired"}), 401)
+    except jwt.InvalidTokenError:
+        return None, (jsonify({"error": "invalid token"}), 401)
+    return payload["email"], None  # tokens from before Dec 2026 have sub = Direct id, but all carry email
+
+
 def require_auth(*allowed_roles: str):
     """Decorator: require a valid JWT and (optionally) one of allowed_roles ("admin" = people.is_admin, else "member").
 
@@ -111,18 +125,10 @@ def require_auth(*allowed_roles: str):
     def deco(fn):
         @wraps(fn)
         def wrapper(*args, **kwargs):
-            auth = request.headers.get("Authorization", "")
-            if not auth.startswith("Bearer "):
-                return jsonify({"error": "missing bearer token"}), 401
-            token = auth[len("Bearer "):]
-            try:
-                payload = jwt.decode(token, config.JWT_SECRET, algorithms=[config.JWT_ALGORITHM])
-            except jwt.ExpiredSignatureError:
-                return jsonify({"error": "token expired"}), 401
-            except jwt.InvalidTokenError:
-                return jsonify({"error": "invalid token"}), 401
-
-            person = people.who(payload["email"])  # tokens from before Dec 2026 have sub = Direct id, but all carry email
+            email, refused = bearer_email()
+            if refused:
+                return refused
+            person = people.who(email)
             if not person:
                 return jsonify({"error": "this account is no longer active"}), 401
             g.user = _user(person)

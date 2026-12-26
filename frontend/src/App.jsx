@@ -1,10 +1,12 @@
 import { lazy, Suspense } from 'react';
-import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation, useParams } from 'react-router-dom';
 import { canOpen, useAuth } from './contexts/AuthContext.jsx';
 import TruckLoader from './components/TruckLoader.jsx';
 import Layout from './components/Layout.jsx';
 import Toaster from './components/Toaster.jsx';
+import PageState from './components/PageState.jsx';
 import Login from './pages/Login.jsx';
+import { DIRECT_PAGES } from './direct/pages.js';
 
 const Home = lazy(() => import('./pages/Home.jsx'));
 const Performance = lazy(() => import('./pages/Performance.jsx'));
@@ -21,14 +23,26 @@ const UnitPage = lazy(() => import('./pages/UnitPage.jsx'));
 const Logs = lazy(() => import('./pages/Logs.jsx'));
 const Team = lazy(() => import('./pages/Team.jsx'));
 const Profile = lazy(() => import('./pages/Profile.jsx'));
+const DirectSection = lazy(() => import('./direct/DirectSection.jsx'));
 
 function RequireAuth({ children, page }) {
-  const { user, loading } = useAuth();
+  const { user, loading, error } = useAuth();
   const loc = useLocation();
   if (loading) return <div className="loader-block loader-block-page"><TruckLoader /></div>;
+  // Sign-in could not be checked (not refused): say so, keep the token, don't send them to the login page.
+  if (!user && error) return <div className="loader-block loader-block-page"><PageState error={`Could not check your sign-in. ${error}`} /></div>;
   if (!user) return <Navigate to="/login" replace state={{ from: loc.pathname + loc.search }} />;
   if (page && !canOpen(user, page)) return <Navigate to="/profile" replace />;
   return children;
+}
+
+// Direct's screens (copies in ./direct/pages), loaded only when one is opened: rows of ./direct/pages.js.
+const DIRECT_SCREENS = DIRECT_PAGES.filter((p) => p.load).map((p) => ({ ...p, Page: lazy(p.load) }));
+
+// Direct's CatchAll for a bare OH ID link: its Home with that ID in the search box.
+function DirectOhId() {
+  const { ohId } = useParams();
+  return <Navigate to={/^OHL[A-Z]{1,2}D\d{4}[A-Z]*$/i.test(ohId) ? `/direct?q=${encodeURIComponent(ohId.toUpperCase())}` : '/direct'} replace />;
 }
 
 export default function App() {
@@ -55,6 +69,15 @@ export default function App() {
             <Route path="/logs" element={<RequireAuth page="logs"><Logs /></RequireAuth>} />
             <Route path="/team" element={<RequireAuth page="team"><Team /></RequireAuth>} />
             <Route path="/profile" element={<Profile />} />
+            <Route element={<DirectSection />}>
+              {DIRECT_SCREENS.map(({ path, page, Page }) => (
+                <Route key={path} path={path} element={<RequireAuth page={page}><Page /></RequireAuth>} />
+              ))}
+              {DIRECT_PAGES.filter((p) => p.to).map(({ path, to }) => <Route key={path} path={path} element={<Navigate to={to} replace />} />)}
+              <Route path="/direct/:ohId" element={<DirectOhId />} />
+              {/* Any deeper unknown path: Direct Home, as Direct's CatchAll did. */}
+              <Route path="/direct/*" element={<Navigate to="/direct" replace />} />
+            </Route>
           </Route>
           <Route path="*" element={<Navigate to="/home" replace />} />
         </Routes>

@@ -18,11 +18,19 @@ def _rows(getter, queries, email):
         conn.close()
 
 
+def direct_user(email: str) -> dict | None:
+    """The active Direct `users` row for `email` (case-insensitive, lowest id): id, email, name, role, cities, society,
+    micro_market. Also Direct's own g.user (direct/api/auth.py)."""
+    (d,) = _rows(get_conn, ["SELECT id, email, name, role, cities, society, micro_market FROM users "
+                            "WHERE lower(email) = %s AND is_active ORDER BY id LIMIT 1"], email.strip().lower())
+    return d
+
+
 def who(email: str) -> dict | None:
     """The person behind `email` (case-insensitive) or None when no table has an active row for it.
     Two rows with one email: the active one with the lowest id."""
     email = email.strip().lower()
-    (d,) = _rows(get_conn, ["SELECT id, name, role, cities FROM users WHERE lower(email) = %s AND is_active ORDER BY id LIMIT 1"], email)
+    d = direct_user(email)
     t, f = _rows(get_props_conn, [
         "SELECT name, role FROM dashboard_users WHERE lower(email) = %s ORDER BY id LIMIT 1",
         "SELECT id, name, is_admin, is_super, is_manager, is_top_manager, managed_team FROM users WHERE lower(email) = %s AND is_active ORDER BY id LIMIT 1"], email)

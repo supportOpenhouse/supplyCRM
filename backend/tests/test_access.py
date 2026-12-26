@@ -100,13 +100,13 @@ def test_admin_sees_all_and_pages():
     assert access.sees(a, flat(direct={"assigned_rm_ids": []})) and access.sees(a, {"city": "X", "records": []})
     assert all(access.can(a, p) for p in access.PAGES)
     rm = person(direct={"id": 7, "role": "rm", "cities": []})
-    assert {p for p in access.PAGES if access.can(rm, p)} == {"home", "units", "visits", "price_checks"}
+    assert {p for p in access.PAGES if access.can(rm, p) and not p.startswith("direct_")} == {"home", "units", "visits", "price_checks"}
     for mgr in (person(direct={"id": 7, "role": "manager", "cities": []}), person(forms={"name": "M", "managed_team": [], "is_top_manager": True}),
                 person(tracker={"role": "manager"}), person(cp={"kind": "rm", "id": 1, "role": "manager", "city": None})):
         assert access.can(mgr, "performance") and not access.can(mgr, "payouts") and not access.can(mgr, "logs"), mgr
     assert not access.can(rm, "performance")
-    assert set(access.PAGES) == {"home", "units", "visits", "price_checks", "performance", "analytics", "approvals", "payouts",
-                                 "partners", "match_review", "logs", "team"}
+    assert {p for p in access.PAGES if not p.startswith("direct_")} == {
+        "home", "units", "visits", "price_checks", "performance", "analytics", "approvals", "payouts", "partners", "match_review", "logs", "team"}
 
 
 # ── the database: CP team and every API ─────────────────────────────
@@ -186,7 +186,8 @@ def test_every_list_matches_its_scope():
         team = access.cp_team(p)
         me = client.get("/api/auth/me", headers=H).get_json()["user"]
         manager = email == "boss@openhouse.in"
-        assert me["pages"] == sorted(["home", "units", "visits", "price_checks", *(["performance"] if manager else [])]), me
+        ours = [k for k in me["pages"] if not k.startswith("direct_")]     # test_direct_auth checks Direct's own
+        assert ours == sorted(["home", "units", "visits", "price_checks", *(["performance"] if manager else [])]), me
         assert client.get("/api/payouts", headers=H).status_code == 403
         first, rows = all_pages("/api/units?sort=uid:asc")        # no status picked = ALL: every supply flat this person sees
         got = {row["id"] for row in rows}

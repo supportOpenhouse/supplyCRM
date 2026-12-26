@@ -1,4 +1,6 @@
 // Thin fetch wrapper around the Flask API. Real data only — no mock layer.
+// One core, two instances: `api` below (our pages) and Direct's (../direct/api/client.js, made with createApi()).
+// Both share one sign-in token and its expiry, one "Saving…" counter, one loading count and one GET cache.
 
 import { toast } from '../utils/toast.js';
 
@@ -14,9 +16,7 @@ export function setAuthToken(t) {
   expiresAt = t ? JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).exp * 1000 : Infinity;
   if (t) expiredFired = false;   // fresh session — re-arm the expiry notice
   // User changed (login/logout) — drop everything cached for the old identity.
-  epoch += 1;
-  cache.clear();
-  inflight.clear();
+  dropCache();
 }
 
 // Log out by itself when the session runs out, even on a page nobody is touching.
@@ -38,12 +38,13 @@ function sessionExpired() {
   window.dispatchEvent(new CustomEvent('auth:expired'));
 }
 
-async function request(method, path, body) {
+// `url` = the full address (BASE + path, after the instance's rewrite).
+async function request(method, url, body) {
   const headers = { 'Content-Type': 'application/json' };
   if (token) headers.Authorization = `Bearer ${token}`;
   let res;
   try {
-    res = await fetch(BASE + path, {
+    res = await fetch(url, {
       method,
       headers,
       body: body == null ? undefined : JSON.stringify(body),
@@ -78,10 +79,10 @@ async function request(method, path, body) {
 
 // Authenticated GET returning the raw response Blob — for file downloads
 // (CSV export) where the JSON wrapper doesn't apply. Needs the real backend.
-async function download(path) {
+async function download(url) {
   const headers = {};
   if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(BASE + path, { method: 'GET', headers });
+  const res = await fetch(url, { method: 'GET', headers });
   if (!res.ok) {
     if (res.status === 401 && token) sessionExpired();
     const text = await res.text();
@@ -93,76 +94,27 @@ async function download(path) {
   return res.blob();
 }
 
-// Tiny in-memory GET layer: identical concurrent GETs share one promise, and a
-// few hot read endpoints get a short TTL cache (keyed on full path+query).
+// Tiny in-memory GET layer: identical concurrent GETs share one promise, and an
+// instance's ttlFor() can keep an answer for a while (keyed on the full address).
 // Any write wipes the whole cache — correctness over cleverness. Cache hits
 // hand out structuredClone copies so components can't mutate shared data.
-
-// Path-prefix → TTL in seconds. First match wins (most specific first).
-// Caching is safe even for live data: any write (post/put/patch/delete) wipes
-// the whole cache in mutate(), so a cached page only ever survives until the
-// next mutation or its TTL — whichever comes first. The inventory-list and
-// home-summary rules below are what make navigating BACK to a board instant
-// (the table is served from cache instead of refetched).
-// Every API caches for 10 min; the Home summary for 5 min. Any write still
-// wipes the whole cache (mutate), so your own edits are never stale.
-const TTL_RULES = [
-  ['/api/home/summary', 300],       // Home cards — 5 min
-  ['/api/users/master-areas', 600],
-  ['/api/inventory/societies', 600],
-  ['/api/inventory/counts', 600],
-  ['/api/inventory/notifications', 600],
-  ['/api/inventory?', 600],
-  ['/api/tickets/pending-count', 10],   // live ticket badge — keep short
-  ['/api/tickets?oh_id=', 600],
-  ['/api/tickets?', 600],
-  ['/api/geo/', 600],
-  ['/api/users', 600],
-];
-// Single-record detail (/api/inventory/<oh_id>) — re-expanding a row shouldn't
-// refetch. Static sub-routes are excluded; /<oh_id>/visible-rms has an extra
-// segment so it never matches.
-const INV_DETAIL_RE = /^\/api\/inventory\/(?!counts$|ids$|badges|notifications$|societies|export)[^/?]+$/;
-function ttlFor(path) {
-  // Single-record detail (opened from the bell / Logs UID) — cache 10 min so
-  // re-opening an already-viewed oh_id never refetches. Any write clears it.
-  if (INV_DETAIL_RE.test(path)) return 600 * 1000;
-  const rule = TTL_RULES.find(([prefix]) => path.startsWith(prefix));
-  return rule ? rule[1] * 1000 : 0;
-}
-
-const cache = new Map();    // path -> { data, expires }
-const inflight = new Map(); // path -> promise
+const cache = new Map();    // url -> { data, expires }
+const inflight = new Map(); // url -> promise
 let epoch = 0;              // bumped on writes so stale in-flight GETs never cache
+
+function dropCache() {
+  epoch += 1;
+  cache.clear();
+  // Drop in-flight GETs too: a fetch issued after this must not
+  // join an earlier request and render stale rows.
+  inflight.clear();
+}
 
 // Counts page loads in flight; LoadingVeil listens to 'api:loading'.
 let loadCount = 0;
 function loadDelta(d) {
   loadCount += d;
   window.dispatchEvent(new CustomEvent('api:loading', { detail: loadCount }));
-}
-
-function cachedGet(path, fresh = false, silent = false) {
-  // fresh=true skips the cache READ (explicit Reload / auto-sync want a network
-  // hit), but still joins an in-flight fetch and still refreshes the cache.
-  if (!fresh) {
-    const hit = cache.get(path);
-    if (hit && hit.expires > Date.now()) return Promise.resolve(structuredClone(hit.data));
-  }
-  let p = inflight.get(path);
-  if (!p) {
-    const started = epoch;
-    p = request('GET', path)
-      .then((data) => {
-        const ttl = ttlFor(path);
-        if (ttl && epoch === started) cache.set(path, { data, expires: Date.now() + ttl });
-        return data;
-      })
-      .finally(() => inflight.delete(path));
-    inflight.set(path, p);
-    if (!silent) { loadDelta(1); p.catch(() => {}).finally(() => loadDelta(-1)); }
-  }
-  return p.then((data) => structuredClone(data));
 }
 
 // Global busy counter for writes — BusyOverlay listens to 'api:busy' and
@@ -173,56 +125,88 @@ function busyDelta(d) {
   window.dispatchEvent(new CustomEvent('api:busy', { detail: busyCount }));
 }
 
-// opts.silent → no overlay AND no toast (background/fire-and-forget writes).
-// opts.toast → custom success message (string), or false to skip the success
-// toast for this one call. Failures ALWAYS toast (unless silent) — this is the
-// safety net so a note that never reached the server can't fail invisibly.
-function mutate(method, path, body, opts = {}) {
-  if (!opts.silent) busyDelta(1);
-  return request(method, path, body).then(
-    (data) => {
-      if (!opts.silent && opts.toast !== false) {
-        toast(typeof opts.toast === 'string' ? opts.toast : 'Saved', 'success');
-      }
-      return data;
-    },
-    (err) => {
-      // 401 → the session-expired toast already explains it; don't stack a second.
-      if (!opts.silent && err?.status !== 401) {
-        const msg = err?.status === 0
-          ? 'Not saved — network issue. Your change wasn’t stored. Please retry.'
-          : `Not saved — ${err?.message || 'the server rejected the change'}. Please retry.`;
-        toast(msg, 'error');
-      }
-      throw err;  // re-throw so component-level catch/optimistic-revert still runs
-    },
-  ).finally(() => {
-    if (!opts.silent) busyDelta(-1);
-    epoch += 1;
-    cache.clear();
-    // Drop in-flight GETs too: a fetch issued after this write must not
-    // join a pre-write request and render stale rows.
-    inflight.clear();
-  });
+// One instance of the client.
+//   url(path)       rewrites a caller's path before BASE is added (Direct's: /api/ -> /api/direct/).
+//   ttlFor(path)    ms to keep a GET's answer, on the caller's own path (0 = not kept).
+//   veil            GETs count for the loading veil unless { silent: true }.
+//   quietWhen(data) true = no automatic success toast for that write's answer.
+export function createApi({ url = (p) => p, ttlFor = () => 0, veil = true, quietWhen = () => false } = {}) {
+  const at = (path) => BASE + url(path);
+
+  function cachedGet(path, fresh = false, silent = false) {
+    const key = at(path);
+    // fresh=true skips the cache READ (explicit Reload / auto-sync want a network
+    // hit), but still joins an in-flight fetch and still refreshes the cache.
+    if (!fresh) {
+      const hit = cache.get(key);
+      if (hit && hit.expires > Date.now()) return Promise.resolve(structuredClone(hit.data));
+    }
+    let p = inflight.get(key);
+    if (!p) {
+      const started = epoch;
+      p = request('GET', key)
+        .then((data) => {
+          const ttl = ttlFor(path);
+          if (ttl && epoch === started) cache.set(key, { data, expires: Date.now() + ttl });
+          return data;
+        })
+        .finally(() => inflight.delete(key));
+      inflight.set(key, p);
+      if (veil && !silent) { loadDelta(1); p.catch(() => {}).finally(() => loadDelta(-1)); }
+    }
+    return p.then((data) => structuredClone(data));
+  }
+
+  // opts.silent → no overlay AND no toast (background/fire-and-forget writes).
+  // opts.toast → custom success message (string), or false to skip the success
+  // toast for this one call. Failures ALWAYS toast (unless silent) — this is the
+  // safety net so a note that never reached the server can't fail invisibly.
+  function mutate(method, path, body, opts = {}) {
+    if (!opts.silent) busyDelta(1);
+    return request(method, at(path), body).then(
+      (data) => {
+        if (!opts.silent && opts.toast !== false && !quietWhen(data)) {
+          toast(typeof opts.toast === 'string' ? opts.toast : 'Saved', 'success');
+        }
+        return data;
+      },
+      (err) => {
+        // 401 → the session-expired toast already explains it; don't stack a second.
+        if (!opts.silent && err?.status !== 401) {
+          const msg = err?.status === 0
+            ? 'Not saved — network issue. Your change wasn’t stored. Please retry.'
+            : `Not saved — ${err?.message || 'the server rejected the change'}. Please retry.`;
+          toast(msg, 'error');
+        }
+        throw err;  // re-throw so component-level catch/optimistic-revert still runs
+      },
+    ).finally(() => {
+      if (!opts.silent) busyDelta(-1);
+      dropCache();
+    });
+  }
+
+  // Targeted invalidation for cross-user changes detected by polling (our own
+  // writes already clear everything via mutate()).
+  function invalidate(prefix) {
+    const p = at(prefix);
+    for (const k of [...cache.keys()]) if (k.startsWith(p)) cache.delete(k);
+    for (const k of [...inflight.keys()]) if (k.startsWith(p)) inflight.delete(k);
+  }
+
+  return {
+    // opts.silent = true: no loading sign (the caller shows its own).
+    get: (p, opts) => cachedGet(p, opts?.fresh, opts?.silent),
+    // opts.silent = true skips the global "Saving…" overlay (for background
+    // writes that shouldn't block the user, e.g. fire-and-forget syncs).
+    post: (p, b, opts) => mutate('POST', p, b, opts),
+    put: (p, b, opts) => mutate('PUT', p, b, opts),
+    patch: (p, b, opts) => mutate('PATCH', p, b, opts),
+    delete: (p, opts) => mutate('DELETE', p, undefined, opts),
+    download: (p) => download(at(p)),
+    invalidate,
+  };
 }
 
-// Targeted invalidation for cross-user changes detected by polling (our own
-// writes already clear everything via mutate()).
-function invalidate(prefix) {
-  for (const k of [...cache.keys()]) if (k.startsWith(prefix)) cache.delete(k);
-  for (const k of [...inflight.keys()]) if (k.startsWith(prefix)) inflight.delete(k);
-}
-
-export const api = {
-  // opts.silent = true: no loading sign (the caller shows its own).
-  get: (p, opts) => cachedGet(p, opts?.fresh, opts?.silent),
-  // opts.silent = true skips the global "Saving…" overlay (for background
-  // writes that shouldn't block the user, e.g. fire-and-forget syncs).
-  post: (p, b, opts) => mutate('POST', p, b, opts),
-  put: (p, b, opts) => mutate('PUT', p, b, opts),
-  patch: (p, b, opts) => mutate('PATCH', p, b, opts),
-  delete: (p, opts) => mutate('DELETE', p, undefined, opts),
-  download,
-  invalidate,
-};
-
+// Our pages: nothing is kept past its request (identical concurrent GETs still share one).
+export const api = createApi();

@@ -18,6 +18,11 @@ PAGES: dict[str, set[str]] = {
     **{p: {EVERYONE} for p in ("home", "units", "visits", "price_checks")},
     "performance": {MANAGERS},
     **{p: {ADMINS} for p in ("analytics", "approvals", "payouts", "partners", "match_review", "logs", "team")},
+    # Direct's screens: "direct:any" = has a Direct row, "direct:<role>" = that role there. Our admins are Direct's.
+    **{f"direct_{p}": {"direct:any"} for p in ("home", "leads", "qualified", "follow_ups", "visits", "pipeline", "rejected", "my_report", "profile")},
+    "direct_call_log": {"direct:rm", "direct:manager"},
+    "direct_report": {"direct:manager"},
+    **{f"direct_{p}": {ADMINS} for p in ("track_tasks", "users", "ai_calls")},
 }
 
 TEAM_SQL = """WITH RECURSIVE team(id) AS (SELECT id FROM rms WHERE id = %s
@@ -31,8 +36,9 @@ def is_manager(p: dict) -> bool:
 
 
 def can(p: dict, page: str) -> bool:
-    who = PAGES[page]
-    return people.is_admin(p) or EVERYONE in who or MANAGERS in who and is_manager(p)
+    who, d = PAGES[page], p["direct"]
+    return bool(people.is_admin(p) or EVERYONE in who or MANAGERS in who and is_manager(p)
+                or d and who & {"direct:any", f"direct:{d['role']}"})
 
 
 def pages(p: dict) -> list[str]:

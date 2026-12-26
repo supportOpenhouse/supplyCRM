@@ -6,9 +6,17 @@ import BusyOverlay from './BusyOverlay.jsx';
 import LoadingVeil from './LoadingVeil.jsx';
 import { isFestive } from '../utils/festive.js';
 import { IconHome, IconVisit, IconQualified, IconToken, IconUsers, IconTicketTag, IconTasks, IconMoney, IconReport, IconSun, IconMoon, IconMenu, IconLogout, IconChevron, IconPhone, IconLogs } from './icons.jsx';
+import * as Icons from './icons.jsx';
+import { DIRECT_PAGES, directTitle } from '../direct/pages.js';
 
 // Modules ported from Direct / CP portals get a nav entry + TITLES key here.
 const TITLES = { home: 'Home', units: 'Supply Tracker', visits: 'Visits', 'price-checks': 'Price checks', 'match-review': 'Match review', approvals: 'Approvals', payouts: 'CP payouts', partners: 'Channel partners', performance: 'Performance', analytics: 'Analytics', logs: 'Logs', team: 'Team', profile: 'My Profile' };
+// The Direct Inventory section's sidebar entries (direct/pages.js). `mirror`: Direct flips its chat-bubble icon for the Call Log.
+const DIRECT_NAV = DIRECT_PAGES.filter((p) => p.nav).map(({ path, page, nav }) => {
+  const Icon = Icons[nav.icon];
+  return { to: path, page, label: nav.label, end: nav.end, unless: nav.unless,
+    Icon: nav.mirror ? () => <span style={{ display: 'inline-flex', transform: 'scaleX(-1)' }}><Icon /></span> : Icon };
+});
 
 function initials(name, email) {
   const s = (name || (email || '').split('@')[0] || '').trim();
@@ -20,6 +28,8 @@ function initials(name, email) {
 // Plain fade on route change (Direct's slide-by-hierarchy returns with more pages).
 function AnimatedOutlet() {
   const location = useLocation();
+  // Direct's screens fade inside DirectSection, which must stay mounted from one of them to the next.
+  if (/^\/direct(\/|$)/.test(location.pathname)) return <Outlet />;
   return (
     <div key={location.pathname} className="page-anim page-none">
       <Outlet />
@@ -35,14 +45,14 @@ export default function Layout() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('scrm_sidebar_collapsed') === '1');
   const seg = loc.pathname.split('/')[1] || '';
-  const title = TITLES[seg] || 'Supply CRM';
+  const title = seg === 'direct' ? directTitle(loc.pathname) : TITLES[seg] || 'Supply CRM';
 
   function toggleCollapse() {
     setCollapsed((c) => { const n = !c; localStorage.setItem('scrm_sidebar_collapsed', n ? '1' : '0'); return n; });
   }
 
-  const navItem = ({ to, label, Icon }) => (
-    <NavLink key={to} to={to}
+  const navItem = ({ to, label, Icon, end }) => (
+    <NavLink key={to} to={to} end={end}
       className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
       onClick={() => setMobileOpen(false)} title={collapsed ? label : undefined}>
       <span className="nav-ic"><Icon /></span>
@@ -51,8 +61,9 @@ export default function Layout() {
   );
 
   // `page` = the access key (backend/services/access.py). Pages the person may not open are left out, and so is a heading with none left.
+  // `unless`: left out when the person may open that page too.
   const section = (label, items) => {
-    const shown = items.filter((i) => canOpen(user, i.page));
+    const shown = items.filter((i) => canOpen(user, i.page) && !(i.unless && canOpen(user, i.unless)));
     return shown.length > 0 && (
       <>
         <div className="sidebar-section-label">{label}</div>
@@ -96,6 +107,7 @@ export default function Layout() {
             { to: '/logs', page: 'logs', label: 'Logs', Icon: IconLogs },
             { to: '/team', page: 'team', label: 'Team', Icon: IconUsers },
           ])}
+          {section('Direct Inventory', DIRECT_NAV)}
         </nav>
 
         <div className="sidebar-foot">
@@ -115,9 +127,13 @@ export default function Layout() {
           <button className="icon-btn topbar-menu" onClick={() => setMobileOpen(true)} aria-label="Menu"><IconMenu /></button>
           <h1>{title}{isFestive() && <img className="festive-diya" src="/festive/diya.png" alt="" aria-hidden="true" />}</h1>
           <div className="topbar-spacer" />
+          {/* Portal target for Direct's topbar buttons (direct/DirectSection.jsx), before the page's own actions as in Direct. */}
+          <div id="topbar-actions" className="topbar-slot" />
           {/* Portal target for page-owned topbar actions (Analytics' view toggle). */}
           <div id="topbar-slot" className="topbar-slot" />
-          {seg === 'profile' && (
+          {/* Portal target for Direct's two bells (direct/DirectSection.jsx), after the page's own actions as in Direct. */}
+          <div id="topbar-bells" className="topbar-slot" />
+          {(seg === 'profile' || loc.pathname === '/direct/profile') && (
             <>
               <button className="icon-btn" onClick={toggle} aria-label="Toggle theme" title={theme === 'dark' ? 'Switch to light' : 'Switch to dark'}>
                 {theme === 'dark' ? <IconSun /> : <IconMoon />}

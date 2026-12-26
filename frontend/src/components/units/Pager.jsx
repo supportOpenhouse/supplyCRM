@@ -7,7 +7,7 @@ export default function Pager({ data, set, note, tracker = false }) {
   const go = (p) => { const n = Math.min(data.pages, Math.max(1, Number(p) || data.page)); setV(String(n)); if (n !== data.page) set({ page: n > 1 ? String(n) : '' }); };
   const from = (data.page - 1) * data.page_size;
   return (
-    <div className="filtered-header">
+    <div className="filtered-header un-pager">
       <span className="muted">{tracker ? '' : 'Showing '}{data.items.length ? from + 1 : 0}–{from + data.items.length} of {data.total.toLocaleString('en-IN')}{note && ` · ${note}`}</span>
       <span className="toolbar-spacer" />
       <button type="button" className="btn-ghost" disabled={data.page <= 1} onClick={() => go(data.page - 1)}>{tracker ? '‹ Prev' : '← Prev'}</button>

@@ -8,6 +8,7 @@ const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');             // /me failed without refusing the token (a 5xx, no network)
   const [transition, setTransition] = useState(null); // null | 'in' (sign-in) | 'out' (sign-out)
   const [tname, setTname] = useState('');             // name shown in the curtain greeting
 
@@ -23,6 +24,7 @@ export function AuthProvider({ children }) {
   // the screen, so the gradient grows out of the real hero (no pop) and the
   // login -> dashboard route swap stays hidden behind the orange.
   function signIn(u) {
+    setError('');
     runCurtain('in', u?.name);
     setTimeout(() => setUser(u), 650);
   }
@@ -43,7 +45,10 @@ export function AuthProvider({ children }) {
     setAuthToken(token);
     api.get('/api/auth/me', { silent: true })
       .then((r) => setUser(r.user))
-      .catch(() => {
+      .catch((e) => {
+        // Only a refused token (401) ends the session. A 5xx or a network failure (one database down, a deploy)
+        // keeps it, so the next load signs in with it again; until then RequireAuth shows the error.
+        if (e.status !== 401) { setError(e.message); return; }
         localStorage.removeItem('scrm_token');
         setAuthToken(null);
         if (import.meta.env.DEV) return devLogin();
@@ -83,7 +88,7 @@ export function AuthProvider({ children }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, loading, loginWithGoogle, logout }}>
+    <AuthContext.Provider value={{ user, loading, error, loginWithGoogle, logout }}>
       {children}
       {transition && (
         <div className={`welcome-curtain ${transition}`} aria-hidden="true">
