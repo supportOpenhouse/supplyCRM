@@ -1,5 +1,5 @@
-"""Supply Forms' admin panel: who gets in, which columns leave and which a save writes, the cancel rules (a wrong cancel ends a real deal in
-Transaction Management for good), replicate, add society, My Properties."""
+"""The Supply Tracker's property editor (Supply Forms' admin panel): who gets in, which columns leave and which a save writes, the cancel rules (a wrong cancel ends a real deal in
+Transaction Management for good), replicate, add society."""
 from . import throwaway
 
 throwaway.use()
@@ -23,7 +23,7 @@ def base(**cols):
     reset()
     config.FORMS_OPEN = True
     for email, name, more in (("admin", "Ad Min", {"is_admin": True}), ("asha", "Asha", {"allowed_forms": ["visit"]}),
-                              ("mina", "Mina", {"allowed_forms": ["admin_p"], "is_manager": True, "managed_team": Json(["Asha"])})):
+                              ("mina", "Mina", {"supplycrm_access": Json({"tracker": "full"}), "is_manager": True, "managed_team": Json(["Asha"])})):
         seed("props", "users", email=f"{email}@openhouse.in", name=name, is_active=True, **more)
     seed("props", "master_societies", society_name="Ajnara", city="Noida", locality="Sector 74", micro_market="Central", category=2)
     flat("OHND1001", **{"assigned_by": "Asha", "field_exec": "Ravi", "schedule_date": "2027-01-10", "schedule_time": "11:00", "area_sqft": 1000.5, "demand_price": 90,
@@ -61,31 +61,40 @@ def refused(status, text, who=ADMIN, **body):
 def test_who():
     base()
     get = lambda path, who: web.get("/api/forms" + path, headers=who)
-    assert [get("/properties", w).status_code for w in (ADMIN, MINA, ASHA)] == [200, 200, 403]
     for path in ("/admin/property/OHND1001", "/admin/society-options"):
         assert [get(path, w).status_code for w in (ADMIN, MINA, ASHA)] == [200, 403, 403], path
     refused(403, "", who=MINA, floor="3")
     config.FORMS_OPEN = False
     refused(403, "", floor="3")
-    assert get("/admin/property/OHND1001", ADMIN).status_code == 200 and get("/properties", MINA).status_code == 403
+    assert get("/admin/property/OHND1001", ADMIN).status_code == 200 
     config.FORMS_OPEN = True
-    seed("props", "users", email="zed@openhouse.in", name="Zed", is_active=True, allowed_forms=["*"])
-    zed = bearer("zed@openhouse.in")
-    assert get("/properties", zed).get_json() == get("/my-properties", zed).get_json() == []
-    assert [r["uid"] for r in get("/my-properties", ASHA).get_json()] == [r["uid"] for r in get("/properties", MINA).get_json()] == ["OHND1001"]
+
+
+def test_edit_button():
+    """api/units._edit: admins every flat with a Forms record, else the POC, the field exec and their manager while the visit is to come."""
+    from backend.api.units import _edit
+    from backend.services import people
+    base()
+    seed("props", "users", email="ravi@openhouse.in", name="Ravi", is_active=True)
+    seed("props", "users", email="zed@openhouse.in", name="Zed", is_active=True)
+    rec = lambda **kw: {"kind": "F", "ref": "OHND1001", "legacy": False, "stage": "Visit scheduled", "owner": "Asha", "field_exec": "Ravi ", **kw}
+    of = lambda who, r: _edit(people.who(f"{who}@openhouse.in"), {"records": [r], "linked": {"visit": r["ref"]} if r["kind"] == "F" else None})
+    assert [of(w, rec()) for w in ("admin", "asha", "ravi", "mina", "zed")] == ["all", "visit", "visit", "visit", None]
+    assert [of(w, rec(stage="Visit done")) for w in ("admin", "asha", "ravi")] == ["all", None, None]
+    assert of("admin", rec(legacy=True)) is None and of("admin", rec(kind="D")) is None
 
 
 def test_no_secret_leaves():
     base()
-    for cols in (admin.PANEL, admin.MINE, admin.SHOWN, admin.EDIT):
+    for cols in (admin.SHOWN, admin.EDIT):
         assert not [c for c in cols if logs.SENSITIVE.search(c) or c in kycstore.COLS]
         assert len(set(cols)) == len(cols)
-    answers = [web.get("/api/forms" + p, headers=ADMIN) for p in ("/properties", "/my-properties", "/admin/property/OHND1001")]
+    answers = [web.get("/api/forms" + p, headers=ADMIN) for p in ("/admin/property/OHND1001",)]
     answers.append(web.post("/api/forms/admin/property/OHND1001", json={"floor": "4"}, headers=ADMIN))
     for r in answers:
         assert r.status_code == 200 and SECRET not in r.get_data(as_text=True)
-    p = answers[2].get_json()
-    assert (p["society_category"], p["schedule_date"], p["area_sqft"]) == (2, "2027-01-10", 1000.5)
+    p = answers[0].get_json()
+    assert (p["schedule_date"], p["area_sqft"]) == ("2027-01-10", 1000.5)
     for k in ("loan_account_number", "owner_pan_url", "cheque_ifsc", "has_loan", "created_at", "replicated", "signed_ama_url", "status_override", "x; DROP"):
         refused(400, "Can't be changed here", **{k: "v", "floor": "9"})
 
@@ -135,6 +144,29 @@ def test_cancel():
     assert (r["is_dead"], r["is_token_refunded"], r["cancel_reason"], "cancelled_on" in r["visit_date_history"]) == (False, True, "Cancelled Post Token : backed out", False)
     assert log()[0] == ("cancelled_post_token", "status", {"old": False, "new": True, "cancel_reason": "Cancelled Post Token : backed out"}) and len(log()) == 2
     refused(409, history.UNCANCEL_LOCK_MSG, is_token_refunded=False)
+
+
+def test_tmd_deal():
+    base()
+    get = lambda who=ADMIN, uid="OHND1001": web.get(f"/api/forms/admin/property/{uid}/deal", headers=who)
+    assert get(MINA).status_code == 403 and get(uid="NOPE").status_code == 404
+    from backend.forms import admin
+    real, asked = admin.db.get_tmd_conn, []
+    class Fake:
+        def __init__(self, row): self.row = row
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def cursor(self): return self
+        def close(self): pass
+        def execute(self, q, params): asked.append((q.split()[0], params))
+        def fetchone(self): return self.row
+    try:
+        admin.db.get_tmd_conn = lambda: Fake(None)
+        assert get().get_json() == {}
+        admin.db.get_tmd_conn = lambda: Fake({"id": 7, "cancelled": False, "pre_token": False, "token_paid": False, "asked": True})
+        assert get().get_json()["url"].endswith("/deals/7") and set(asked) == {("SELECT", ("OHND1001",))}
+    finally:
+        admin.db.get_tmd_conn = real
 
 
 def test_ama_lock():

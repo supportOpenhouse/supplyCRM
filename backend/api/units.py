@@ -412,6 +412,18 @@ def refresh():
     return jsonify({"as_of": _data(fresh=True)["as_of"]})
 
 
+def _edit(p: dict, u: dict) -> str | None:
+    """What the Edit button opens: "all" = the property editor (admins), "visit" = moving the flat's coming visit (its POC or field exec, or
+    their manager; forms/auth.sees on the save), None = no button."""
+    if not any(r["kind"] == "F" and not r["legacy"] for r in u["records"]):
+        return None
+    if access.people.is_admin(p):
+        return "all"
+    r = next((r for r in u["records"] if u["linked"] and r["kind"] == "F" and r["ref"] == u["linked"]["visit"]), None)
+    names = access.forms_names(p)
+    return "visit" if r and r["stage"] == "Visit scheduled" and any((r[k] or "").strip() in names for k in ("owner", "field_exec")) else None
+
+
 @bp.get("/<ref>")
 @require_page("units")
 def one(ref: str):
@@ -422,5 +434,5 @@ def one(ref: str):
         return jsonify({"error": f"No flat found for {ref}"}), 404
     if "owner_phone" not in d:
         d["owner_phone"] = matches.seller_phones(d["units"])
-    return jsonify({**_row(u), "days": _days(u, datetime.now(timezone.utc)), "seller": u["seller"], "phone": u["phone"],
+    return jsonify({**_row(u), "days": _days(u, datetime.now(timezone.utc)), "seller": u["seller"], "phone": u["phone"], "edit": _edit(g.user["person"], u),
                     "stages": svc.STAGES, "as_of": d["as_of"], **unit_detail.load(u, d["raw"], d["owner_phone"])})

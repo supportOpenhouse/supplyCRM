@@ -18,8 +18,7 @@ from . import access, tracker
 
 # Forms' own list and labels (openhouse-forms public/admin.html, FORM_KEYS / FORM_LABELS). '*' = all of them. Other keys still stored on
 # people are forms that are closed now: the page has no box for them.
-FORMS = {"visit": "Audit", "token-request": "Token Req", "ama-details": "Co-owner & Loan", "final": "Key Handover",
-         "admin_p": "Admin Panel"}
+FORMS = {"visit": "Audit", "token-request": "Token Req", "ama-details": "Co-owner & Loan", "final": "Key Handover"}
 ROLES = {"admin": "is_admin", "top_manager": "is_top_manager", "manager": "is_manager", "rm": None}       # role -> its flag, highest first
 FLAGS = ("is_super", "is_active", "can_assign", "can_visit")
 FIELDS = ("name", "phone", "role", "allowed_forms", "managers", "team", "access", *FLAGS)       # what a save may hold
@@ -150,7 +149,7 @@ def _check(field: str, v, seen=None):
         return ["*"] if "*" in v else [k for k in dict.fromkeys(v) if k in FORMS]
     if field == "access" and isinstance(v, dict):
         for k, at in v.items():
-            if k not in access.SETTINGS or at not in ("read", "full"):
+            if k not in access.SETTINGS or at not in ("read", "full") and (k, at) != ("forms", ""):      # '' = Hidden (access.granted)
                 raise Refused(400, f"Invalid access: {k} = {at}")
             if at == "full" and access.SETTINGS[k]["max"] != "full":
                 raise Refused(400, f"{access.SETTINGS[k]['label']} can only be given Read")

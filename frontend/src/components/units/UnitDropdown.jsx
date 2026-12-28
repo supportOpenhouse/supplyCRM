@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react';
+import { Fragment, lazy, Suspense, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatDateShort, formatPrice, variation } from '../../utils/format.js';
 import useGet from '../../utils/useGet.js';
@@ -14,6 +14,7 @@ import NoteText from '../NoteText.jsx';
 import ReadOnly from '../ReadOnly.jsx';
 import Notes from './Notes.jsx';
 
+const EditProperty = lazy(() => import('./EditProperty.jsx'));
 const IST = { timeZone: 'Asia/Kolkata' };
 const dayOf = (iso) => new Date(iso).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', ...IST });
 const timeOf = (iso) => new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', ...IST });
@@ -141,13 +142,16 @@ function Visit({ u }) {
   );
 }
 
-// Status and Followup Date, on any flat with a Forms record: in the dropdown's tool row, and beside the flat's name on its full page.
+// Status, Followup Date and Edit (u.edit: who gets it), on any flat with a Forms record: in the dropdown's tool row, and beside the flat's name on its full page.
 export function LeadTools({ u, onChange }) {
+  const [editing, setEditing] = useState(false);
   if (!u.linked?.visit) return null;
   return (
     <div className="ud-tools">
       <ReadOnly page="units"><StatusField id={u.id} onChange={onChange} /></ReadOnly>
       <ReadOnly page="units"><label className="muted">Followup Date <FollowUp id={u.id} onChange={onChange} /></label></ReadOnly>
+      {u.edit && <button type="button" className="btn-ghost" onClick={() => setEditing(true)}>Edit</button>}
+      {editing && <Suspense fallback={null}><EditProperty u={u} onClose={() => setEditing(false)} onSaved={onChange} /></Suspense>}
     </div>
   );
 }

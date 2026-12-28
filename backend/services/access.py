@@ -10,7 +10,8 @@ A flat is seen when ANY of the person's sections finds one of its records (an ad
   CP      CP admin: every flat with a submission. Viewer: submissions in their city. RM / manager: the submission's RM
           (listing RM, else the partner's RM) is them or anyone below them in rms.manager_ids: CP's _scoped_city_filter.
   Forms   the record's assigned_by EQUALS their Forms name or a name in their managed_team (trimmed, case as stored),
-          or its field_exec equals a name in their managed_team (as in the Tracker: the team's visits, not their own).
+          or its field_exec does (the Tracker counted only the team's visits; a field exec's own are theirs to move here since
+          My Properties went into the Supply Tracker, user, Dec 28).
           Only a manager (or an admin) has a team: forms_team.
           Someone in the Tracker without a Forms row is matched on their name.
 """
@@ -28,6 +29,11 @@ DIRECT: dict[str, set[str] | None] = {
     **{f"direct_{p}": {"admin"} for p in ("track_tasks", "users", "ai_calls")},
 }
 
+# Supply Forms (backend/forms/): page -> its key in the person's Forms allowed_forms ("Forms they can fill" on the Users page). The setting
+# "forms" opens the section, this says which forms are in it. '*' = all of them.
+FORMS: dict[str, str] = {"forms_visit": "visit", "forms_token_request": "token-request",
+                                "forms_co_owner": "ama-details", "forms_final": "final"}
+
 
 def _setting(label: str, *pages: str, max: str = "full") -> dict:
     return {"label": label, "pages": pages, "max": max}
@@ -39,6 +45,7 @@ SETTINGS: dict[str, dict] = {
     "tracker": _setting("Supply Tracker", "units", "visits", "price_checks", "performance"),
     "direct": _setting("Direct Inventory", *DIRECT),
     "cp": _setting("CP Inventory", "cp_submissions"),
+    "forms": _setting("Supply Forms", *FORMS),
     "match_review": _setting("Match review", "match_review", max="read"),
     "approvals": _setting("Approvals", "approvals"),
     "payouts": _setting("CP payouts", "payouts"),
@@ -47,11 +54,7 @@ SETTINGS: dict[str, dict] = {
     "logs": _setting("Logs", "logs"),
 }
 _SETTING_OF = {page: key for key, s in SETTINGS.items() for page in s["pages"]}
-# Supply Forms (backend/forms/): page -> its key in the person's Forms allowed_forms, set on the Users page ("Forms they can fill"), not a
-# setting. None = everyone with a Forms row. '*' = all of them.
-FORMS: dict[str, str | None] = {"forms_visit": "visit", "forms_token_request": "token-request",
-                                "forms_co_owner": "ama-details", "forms_final": "final", "forms_my_properties": None, "forms_admin": "admin_p"}
-PAGES = ("home", *_SETTING_OF, *FORMS, "users")        # home: everyone; users: admins. Neither is a setting.
+PAGES = ("home", *_SETTING_OF, "users")        # home: everyone; users: admins. Neither is a setting.
 
 TEAM_SQL = """WITH RECURSIVE team(id) AS (SELECT id FROM rms WHERE id = %s
               UNION SELECT r.id FROM rms r JOIN team t ON t.id = ANY(r.manager_ids)) SELECT id FROM team"""
@@ -71,12 +74,13 @@ def defaults(p: dict) -> dict[str, str]:
 
 
 def granted(p: dict, setting: str) -> str | None:
-    """None, "read" or "full" on a setting, before the row a section needs (level)."""
+    """None, "read" or "full" on a setting, before the row a section needs (level). Supply Forms came after people's access was first
+    saved: never set there = Full, and Hidden is stored as ''."""
     if people.is_admin(p):
         return "full"
     f = p["forms"]
     given = defaults(p) if f is None or f["access"] is None else f["access"]
-    return {"read": "read", "full": SETTINGS[setting]["max"]}.get(given.get(setting))      # anything else stored = hidden
+    return {"read": "read", "full": SETTINGS[setting]["max"]}.get(given.get(setting, "full" if setting == "forms" else None))      # anything else stored = hidden
 
 
 def level(p: dict, page: str) -> str | None:
@@ -90,9 +94,9 @@ def level(p: dict, page: str) -> str | None:
         if admin:
             return "full" if config.FORMS_OPEN else "read"
         given = p["forms"]["allowed_forms"] if p["forms"] else None
-        if not config.FORMS_OPEN or given is None or not (FORMS[page] is None or "*" in given or FORMS[page] in given):
+        if not config.FORMS_OPEN or given is None or not ("*" in given or FORMS[page] in given):
             return None
-        return "read" if page == "forms_admin" else "full"      # Forms: the panel is look-only for anyone but an admin
+        return granted(p, "forms")
     setting = _SETTING_OF[page]
     if setting in ("direct", "cp"):
         row = p[setting]
@@ -168,7 +172,7 @@ def _seer(p: dict, team: set[int] | None):
     d, cp = p["direct"], p["cp"]
     if team is None:
         team = cp_team(p)
-    names, team_names = forms_names(p), forms_team(p)
+    names = forms_names(p)
     manager_of = _expand(d["cities"] or []) if d and d["role"] == "manager" else set()
     viewer_city = (cp["city"] or "").strip().lower() if cp and cp["role"] == "viewer" else None
 
@@ -178,7 +182,7 @@ def _seer(p: dict, team: set[int] | None):
         if r["kind"] == "C":
             return bool(cp) and (cp["kind"] == "admin" or r["rm_id"] in team
                                  or bool(viewer_city) and (r["city"] or "").strip().lower() == viewer_city)
-        return (r["owner"] or "").strip() in names or (r["field_exec"] or "").strip() in team_names
+        return (r["owner"] or "").strip() in names or (r["field_exec"] or "").strip() in names
 
     return lambda flat: any(rec(r) for r in flat["records"])
 

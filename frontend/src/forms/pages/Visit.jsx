@@ -1,5 +1,5 @@
 // Form 2, Visit Form (Audit) (Forms public/visit.html): what the field exec fills at the flat, in four steps. Nothing is kept until Submit, as in Forms.
-// Re-assign / reschedule is My Properties' box there; same calls.
+// Re-assign / reschedule is the Supply Tracker's Edit; same calls.
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client.js';
 import { lookOnly, useAuth } from '../../contexts/AuthContext.jsx';

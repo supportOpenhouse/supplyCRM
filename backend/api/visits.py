@@ -1,6 +1,5 @@
-"""Visits screen: /summary (completion + week grid) and the list. Read-only: booking, rescheduling and
-cancelling stay in the portals and Forms, because each of those also messages the seller and updates
-the portal's own records."""
+"""Visits screen: /summary (completion + week grid), the list and /calendar. Read-only: booking and cancelling stay in the portals and
+Form 2, because each of those also messages the seller and updates the portal's own records. Moving a visit = the flat's Edit."""
 from __future__ import annotations
 
 from collections import Counter
@@ -55,6 +54,23 @@ def options():
     return jsonify({"execs": uniq("exec"), "owners": uniq("owner"), "micro_markets": uniq("micro_market"), "sources": uniq("channel")})
 
 
+def _picked(visits: list[dict]) -> list[dict]:
+    """exec, owner, mm and source take several values separated by '|'."""
+    many = {f: {x for x in _arg(k).split("|") if x} for k, f in (("exec", "exec"), ("owner", "owner"), ("mm", "micro_market"), ("source", "channel"))}
+    return [v for v in visits if all(not want or v[f] in want for f, want in many.items())]
+
+
+@bp.get("/calendar")
+@require_page("visits")
+def calendar():
+    """Every visit of one month (any day in it; default today's), cancelled ones too, by time."""
+    today = _today()
+    start, end = svc.date_range("month", _date("month") or today)
+    rows = sorted((v for v in _picked(_visits(today)) if start <= v["date"] <= end), key=_SORTS["when"])
+    return jsonify({"today": today, "month": start, "items": [
+        {k: v[k] for k in ("id", "date", "time", "exec", "owner", "status", "society", "tower", "unit", "partial", "city")} for v in rows]})
+
+
 _SORTS = {
     "when": lambda v: (v["date"], v["time"] or ""), "flat": lambda v: (v["society"] or "").lower(), "exec": lambda v: v["exec"].lower(),
     "owner": lambda v: v["owner"].lower(), "booked": lambda v: v["booked_on"], "moved": lambda v: v["moved"],
@@ -65,14 +81,12 @@ _SORTS = {
 @require_page("visits")
 def list_visits():
     """range: see svc.date_range (default this week), applied to the visit day, or the booking day when on = 'booked'.
-    exec, owner, mm, source and status take several values separated by '|'."""
+    status takes several values separated by '|', as the picks do."""
     today = _today()
     start, end = svc.date_range(_arg("range") or "week", today, _date("from"), _date("to"))
     by = "booked_on" if _arg("on") == "booked" else "date"
-    many = {f: {x for x in _arg(k).split("|") if x} for k, f in (("exec", "exec"), ("owner", "owner"), ("mm", "micro_market"), ("source", "channel"))}
-    scope = [v for v in _visits(today)
-             if (not start or v[by] >= start) and (not end or v[by] <= end) and (not _arg("moved") or v["moved"])
-             and all(not want or v[f] in want for f, want in many.items())]
+    scope = [v for v in _picked(_visits(today))
+             if (not start or v[by] >= start) and (not end or v[by] <= end) and (not _arg("moved") or v["moved"])]
     boxes = Counter(v["status"] for v in scope)
     picked = {s for s in _arg("status").split("|") if s in svc.STATUSES}
     # Like Units: with nothing picked, cancelled visits stay out of the list.

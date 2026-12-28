@@ -80,9 +80,9 @@ def test_forms_team_and_tracker_name():
 def test_team_field_exec():
     boss = person(forms=forms(name="Boss", managed_team=["Ravi "], is_top_manager=True))
     assert access.sees(boss, flat(forms={"assigned_by": "Other", "field_exec": " Ravi"}))       # a team member did the visit (Tracker rule)
-    assert not access.sees(boss, flat(forms={"assigned_by": "Other", "field_exec": "Boss"}))    # their own name counts as POC only
+    assert access.sees(boss, flat(forms={"assigned_by": "Other", "field_exec": "Boss"}))        # and their own visits (user, Dec 28: they move them here)
     assert not access.sees(boss, flat(forms={"assigned_by": "Other", "field_exec": None}))
-    assert not access.sees(person(forms=forms(name="Ravi", managed_team=None)), flat(forms={"assigned_by": "Other", "field_exec": "Ravi"}))
+    assert access.sees(person(forms=forms(name="Ravi", managed_team=None)), flat(forms={"assigned_by": "Other", "field_exec": "Ravi"}))
 
 
 def test_team_only_for_managers():
@@ -152,7 +152,7 @@ def test_defaults():
     for kw in (dict(forms=forms(is_manager=True)), dict(forms=forms(is_top_manager=True)), dict(direct=direct("manager")), dict(direct=direct("admin")),
                dict(cp=cp("manager")), dict(cp=cp("viewer")), dict(cp={**cp("admin"), "kind": "admin"}), dict(tracker={"role": "commenter"})):
         assert of(**kw) == {"tracker": "read", "cp": "read"}, kw
-    for given, want in (({}, {}), ({"cp": "read"}, {"cp": "read"})):
+    for given, want in (({}, {"forms": "full"}), ({"cp": "read", "forms": ""}, {"cp": "read"})):
         p = person(forms=forms(access=given), direct=direct("rm"), cp=cp("rm"))
         assert {k: at for k in access.SETTINGS if (at := access.granted(p, k))} == want
 
@@ -176,10 +176,10 @@ def test_levels():
 
 
 def test_settings():
-    assert list(access.SETTINGS) == ["tracker", "direct", "cp", "match_review", "approvals", "payouts", "partners", "analytics", "logs"]
+    assert list(access.SETTINGS) == ["tracker", "direct", "cp", "forms", "match_review", "approvals", "payouts", "partners", "analytics", "logs"]
     assert [k for k, s in access.SETTINGS.items() if s["max"] == "read"] == ["match_review"]
     in_settings = [p for s in access.SETTINGS.values() for p in s["pages"]]
-    assert sorted([*in_settings, *access.FORMS, "home", "users"]) == sorted(access.PAGES)     # every page in exactly one setting; the forms go by allowed_forms
+    assert sorted([*in_settings, "home", "users"]) == sorted(access.PAGES)     # every page in exactly one setting
 
 
 def test_section_rows():
@@ -405,6 +405,9 @@ def test_every_write_needs_full():
             return ("forbidden",) * 4                          # a job control: admins only
         if rule.startswith("/api/users"):
             return (none,) * 4                                 # never granted
+        if rule.startswith(("/api/forms/admin/", "/api/forms/visit/update/", "/api/forms/visit/notify/")):
+            shut = "This saves on the live site only"              # the Supply Tracker's Edit: its level, then FORMS_OPEN
+            return shut, text, text, shut
         if rule.startswith("/api/forms/"):
             return (none,) * 4                                 # by Forms' own allowed_forms, and closed until FORMS_OPEN (test_forms_base)
         if rule.startswith("/api/external/"):
@@ -418,7 +421,7 @@ def test_every_write_needs_full():
         for who, expected in zip(("rm", "mgr", "read", "full"), want(rule)):
             r = client.open(url, method=method, headers=bearer_for(f"{who}@openhouse.in"), json={})
             error = (r.get_json(silent=True) or {}).get("error")
-            assert (r.status_code, error) == (403, expected) if expected else error not in (text, none), (method, rule, who, r.status_code, error)
+            assert (r.status_code, error) == (403, expected) if expected else error not in (text, none, "This saves on the live site only"), (method, rule, who, r.status_code, error)
     upload = client.post("/api/notes/upload-ticket", json={}, headers=bearer_for("ad@openhouse.in")).get_json()
     assert upload["error"] == "File uploads are not configured", upload                 # an admin is past it too
     ticketed = client.post("/api/price-checks/F1/submit", json={}, headers={"X-Supply-Ticket": "x"})

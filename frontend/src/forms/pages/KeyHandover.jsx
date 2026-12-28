@@ -11,6 +11,11 @@ import { DateIn, Field, FormPage, Section, UidPicker, useForm, useUid } from '..
 const BASE = '/api/forms/final';
 const label = (r) => `${r.society_name || ''}, ${r.tower_no ? `${r.tower_no}-` : ''}${r.unit_no || ''}`;
 
+const openPdf = async (uid) => {
+  const w = window.open('', '_blank');
+  try { w.location = URL.createObjectURL(await api.download(`${BASE}/pdf/${encodeURIComponent(uid)}`)); } catch (e) { w?.close(); toast(e.data?.error || e.message, 'error'); }
+};
+
 export default function KeyHandover() {
   const [uid, setUid] = useUid('/forms/key-handover');
   const { f, put, set, errors, check } = useForm();
@@ -46,6 +51,7 @@ export default function KeyHandover() {
     <FormPage page="forms_final" error={error} busy={uid && !p} picker={<UidPicker list={`${BASE}/uids`} uid={uid} onPick={setUid} label={label} />}
       actions={p && (
         <>
+          {p.final_submitted_at && <button type="button" className="btn-ghost" onClick={() => openPdf(uid)}>PDF</button>}
           <button type="button" className="btn-ghost" disabled={busy || !p.final_submitted_at || unsaved} title={unsaved ? 'Submit the new date first' : undefined}
             onClick={() => (p.owner_email ? setPreview(true) : toast('Owner email not found. Set it in Deal Terms form.', 'error'))}>{p.final_email_sent ? 'Resend Email' : 'Preview Mail'}</button>
           <button type="button" className="btn-primary" disabled={busy} onClick={submit}>Submit</button>

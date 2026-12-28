@@ -42,7 +42,7 @@ UID_LETTERS = {"city": {"Gurgaon": "G", "Noida": "N", "Ghaziabad": "GH"}, "sourc
 
 
 @bp.get("/config")
-@require_page("forms_my_properties")
+@require_page("home")       # the forms and the Supply Tracker's Edit
 def options():
     names = store.query("SELECT trim(name) AS name, can_assign, can_visit FROM users WHERE is_active AND COALESCE(trim(name), '') <> '' ORDER BY 1")
     return jsonify({"options": {**OPTIONS, "assignedByList": [r["name"] for r in names if r["can_assign"]], "assignedToList": [r["name"] for r in names if r["can_visit"]]},

@@ -99,7 +99,7 @@ def test_move_and_cancel():
     base()
     flat()
     flat("OHND1002", field_exec="Zed", schedule_time="10:15")
-    assert post("visit/reassign/OHND1001", {"field_exec": "zed"}, "ravi")[0] == 409       # Zed is busy then; names compare without case
+    assert post("visit/update/OHND1001", {"field_exec": "zed"}, "ravi")[0] == 409       # Zed is busy then; names compare without case
     assert post("visit/update/OHND1001", {}, "ravi") == (400, {"error": "Nothing to update"})
     assert post("visit/update/OHND1002", {"schedule_time": "11:00"}, "ravi") == (404, {"error": "UID not found"})
     code, body = post("visit/update/OHND1001", {"field_exec": "Zed", "schedule_date": str(NEXT)}, "ravi")
@@ -111,7 +111,7 @@ def test_move_and_cancel():
     assert [(a, c, d) for a, c, _, d in logs("OHND1001")] == [
         ("visit_reassigned", "schedule", {"old_exec": "Ravi", "new_exec": "Zed"}),
         ("visit_rescheduled", "schedule", {"old_date": str(DAY), "new_date": str(NEXT), "old_time": "10:00", "new_time": "10:00"})]
-    assert post("visit/reschedule/OHND1001", {"schedule_date": str(NEXT), "schedule_time": "12:00"})[0] == 200
+    assert post("visit/update/OHND1001", {"schedule_date": str(NEXT), "schedule_time": "12:00"})[0] == 200
     assert len(one("props", "SELECT visit_date_history h FROM properties WHERE uid = 'OHND1001'")["h"]["reschedules"]) == 1    # same day: only the time moved
     assert post("visit/dead/OHND1001", {"reason": " "}) == (400, {"error": "Cancel reason is required"})
     assert post("visit/dead/OHND1001", {"reason": "sold"}) == (200, {"success": True, "uid": "OHND1001"})

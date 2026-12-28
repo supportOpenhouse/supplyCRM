@@ -6,7 +6,5 @@ export const FORMS_PAGES = [
   { path: '/forms/token-request', page: 'forms_token_request', title: '3. Token Request', icon: 'IconToken', load: () => import('./pages/TokenRequest.jsx') },
   { path: '/forms/co-owner', page: 'forms_co_owner', title: '5. Co-owner & Loan', icon: 'IconUsers', load: () => import('./pages/CoOwner.jsx') },
   { path: '/forms/key-handover', page: 'forms_final', title: '9. Key Handover', icon: 'IconHome', load: () => import('./pages/KeyHandover.jsx') },
-  { path: '/forms/my-properties', page: 'forms_my_properties', title: 'My Properties', icon: 'IconTasks', load: () => import('./pages/MyProperties.jsx') },
-  { path: '/forms/admin', page: 'forms_admin', title: 'Admin panel', icon: 'IconEdit', load: () => import('./pages/Admin.jsx') },
 ];
 export const formsTitle = (pathname) => FORMS_PAGES.find((p) => pathname === p.path || pathname.startsWith(`${p.path}/`))?.title || 'Supply Forms';

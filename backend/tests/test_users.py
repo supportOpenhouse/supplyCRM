@@ -111,7 +111,7 @@ def test_the_list():
     assert by[ids["ravi"]] == {
         "id": ids["ravi"], "name": "Ravi R", "email": "ravi@openhouse.in", "phone": "9810000001", "role": "rm", "is_super": False, "is_active": True,
         "allowed_forms": ["visit", "admin_p", "token-deal", "cp-bill"], "can_assign": False, "can_visit": True, "managers": [ids["lead"]], "team": [],
-        "can_lead": False, "access": None, "levels": {"tracker": "full", "direct": "full"} | {"cp": "read"}, "no_row": ["cp"],        # an RM in Direct too
+        "can_lead": False, "access": None, "levels": {"tracker": "full", "direct": "full", "cp": "read", "forms": "full"}, "no_row": ["cp"],        # an RM in Direct too
         "defaults": {"rm": {"tracker": "full", "direct": "full", "cp": "read"}, **dict.fromkeys(("manager", "top_manager"), {"tracker": "read", "direct": "full", "cp": "read"})}}, by[ids["ravi"]]
     assert d["defaults"] == {"rm": {"tracker": "full", "cp": "read"}, **dict.fromkeys(("manager", "top_manager"), {"tracker": "read", "cp": "read"})}      # someone new
     for p in d["people"]:                                                                                   # what the page says is what they get
@@ -126,11 +126,11 @@ def test_the_list():
         assert p["no_row"] == [k for k, find in (("direct", people.direct_user), ("cp", people.cp_user)) if not find(p["email"])], p
     everything = dict.fromkeys(access.SETTINGS, "full")
     assert by[ids["adm"]]["levels"] == by[ids["boss"]]["levels"] == everything
-    assert by[ids["sita"]]["access"] == by[ids["sita"]]["levels"] == {"tracker": "full", "logs": "read"}
-    assert by[ids["gone"]]["levels"] == {"tracker": "read", "cp": "read"}                                   # what they'd have if active
+    assert by[ids["sita"]]["access"] == {"tracker": "full", "logs": "read"} and by[ids["sita"]]["levels"] == {"tracker": "full", "logs": "read", "forms": "full"}
+    assert by[ids["gone"]]["levels"] == {"tracker": "read", "cp": "read", "forms": "full"}                                   # what they'd have if active
     assert d["settings"] == [{"key": k, "label": s["label"], "max": s["max"]} for k, s in access.SETTINGS.items()] and {"key": "match_review", "label": "Match review", "max": "read"} in d["settings"]
     assert [(f["key"], f["label"]) for f in d["forms"]] == [("visit", "Audit"), ("token-request", "Token Req"),
-                                                            ("ama-details", "Co-owner & Loan"), ("final", "Key Handover"), ("admin_p", "Admin Panel")]
+                                                            ("ama-details", "Co-owner & Loan"), ("final", "Key Handover")]
 
 
 def test_roles_and_who_can_lead():
@@ -241,11 +241,11 @@ def test_allowed_forms():
     """Forms that are closed now survive every save but "all forms"; the page may send them back or leave them out."""
     ids = setup()
     of = lambda new, **kw: set(saved(ids["ravi"], {"allowed_forms": new}, **kw)["allowed_forms"])
-    assert of(["visit", "final"]) == {"visit", "final", "token-deal", "cp-bill"}                                        # left out
-    assert of(["visit", "token-deal", "cp-bill"]) == {"visit", "token-deal", "cp-bill"}                                 # sent back
-    assert of(["token-request"], seen={"allowed_forms": ["visit"]}) == {"token-request", "token-deal", "cp-bill"}                 # not shown either
-    assert of([]) == {"token-deal", "cp-bill"}
-    assert row(ids["ravi"])["allowed_forms"] == ["token-deal", "cp-bill"]
+    assert of(["visit", "final"]) == {"visit", "final", "admin_p", "token-deal", "cp-bill"}                                        # left out
+    assert of(["visit", "token-deal", "cp-bill"]) == {"visit", "admin_p", "token-deal", "cp-bill"}                                 # sent back
+    assert of(["token-request"], seen={"allowed_forms": ["visit"]}) == {"token-request", "admin_p", "token-deal", "cp-bill"}                 # not shown either
+    assert of([]) == {"admin_p", "token-deal", "cp-bill"}
+    assert row(ids["ravi"])["allowed_forms"] == ["admin_p", "token-deal", "cp-bill"]
     assert of(["*", "visit"]) == {"*"} and row(ids["ravi"])["allowed_forms"] == ["*"]                                   # as Forms' own editor stores it
     assert of(["visit"]) == {"visit"}                                                                                   # and * can be taken away again
     for bad in (["nope"], ["token-deal"], "visit", None, [1], [["visit"]]):
@@ -257,11 +257,11 @@ def test_allowed_forms():
 def test_access():
     ids = setup()
     p = saved(ids["ravi"], {"access": {"tracker": "full", "match_review": "read", "logs": "full"}})
-    assert p["access"] == p["levels"] == {"tracker": "full", "match_review": "read", "logs": "full"} == row(ids["ravi"])["supplycrm_access"]
+    assert {**p["access"], "forms": "full"} == p["levels"] and p["access"] == {"tracker": "full", "match_review": "read", "logs": "full"} == row(ids["ravi"])["supplycrm_access"]
     assert access.levels(people.who("ravi@openhouse.in"))["units"] == "full"
-    assert saved(ids["ravi"], {"access": {"approvals": "read"}})["levels"] == {"approvals": "read"}                     # the whole map: the rest is hidden
+    assert saved(ids["ravi"], {"access": {"approvals": "read", "forms": ""}})["levels"] == {"approvals": "read"}                     # the whole map: the rest is hidden
     p = saved(ids["ravi"], {"access": {}})
-    assert p["access"] == {} and p["levels"] == {}                                                                      # nothing given, not the defaults
+    assert p["access"] == {} and p["levels"] == {"forms": "full"}                                                                      # nothing given, not the defaults
     for bad in ({"team": "full"}, {"match_review": "full"}, {"tracker": "hidden"}, {"tracker": None}, {"tracker": ["full"]}, {"users": "read"}, {"units": "read"}, {"home": "read"},
                 None, [], "full"):
         refused(ids["ravi"], 400, {"access": bad})
@@ -446,7 +446,7 @@ def test_add():
     assert p["managers"] == [ids["top"]] and p["access"] == {"tracker": "full"} and p["allowed_forms"] == ["visit"] and (p["can_visit"], p["can_assign"]) == (True, False)
     assert people.who("new.person@openhouse.in")["forms"]["id"] == p["id"]
     p = post(email="m@openhouse.in", name="M", role="manager", access=None)
-    assert (p["role"], p["access"], p["levels"], p["managers"], p["phone"]) == ("manager", None, {"tracker": "read", "cp": "read"}, [], "") and row(p["id"])["phone"] is None
+    assert (p["role"], p["access"], p["levels"], p["managers"], p["phone"]) == ("manager", None, {"tracker": "read", "cp": "read", "forms": "full"}, [], "") and row(p["id"])["phone"] is None
     assert post(email="a@openhouse.in", name="A", role="admin")["levels"] == dict.fromkeys(access.SETTINGS, "full")
     before = written()
     for code, text, body in ((409, "already here", dict(email="RAVI@openhouse.in", name="Someone")), (409, "sita@openhouse.in", dict(email="b@openhouse.in", name="sita  s")),
@@ -492,12 +492,12 @@ def test_bring_back():
 def test_log():
     """One row per save, in Forms' own shape (utils/logger.js logUserChange)."""
     ids = setup()
-    saved(ids["ravi"], {"name": "Ravi Rao", "phone": "", "role": "manager", "allowed_forms": ["visit"], "managers": [ids["top"]], "access": {"tracker": "full"}, "can_visit": True})
+    saved(ids["ravi"], {"name": "Ravi Rao", "phone": "", "role": "manager", "allowed_forms": ["visit", "final"], "managers": [ids["top"]], "access": {"tracker": "full"}, "can_visit": True})
     d = log()
     assert {k: v for k, v in d.items() if k != "details"} == {"uid": None, "action": "user_updated", "category": "user_mgmt", "actor_email": BOSS, "actor_name": "Boss B", "dashboard": "Supply CRM"}, d
     assert d["details"] == {"target_email": "ravi@openhouse.in", "target_id": ids["ravi"], "changes": {
         "name": {"old": "Ravi R", "new": "Ravi Rao"}, "phone": {"old": "9810000001", "new": None}, "is_manager": {"old": False, "new": True},
-        "allowed_forms": {"old": ["visit", "admin_p", "token-deal", "cp-bill"], "new": ["visit", "token-deal", "cp-bill"]},
+        "allowed_forms": {"old": ["visit", "admin_p", "token-deal", "cp-bill"], "new": ["visit", "final", "admin_p", "token-deal", "cp-bill"]},
         "managers": {"old": ["Lead L"], "new": ["Top T"]}, "supplycrm_access": {"old": None, "new": {"tracker": "full"}}}}, d["details"]
     shown = logs.rows(logs.find({"action": ["user_updated"]}, "at", True, 10)[1])
     assert len(shown) == 1 and shown[0]["uid"] is None and shown[0]["details"] == d["details"], shown                         # and our Logs page hides none of it

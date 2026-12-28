@@ -77,9 +77,10 @@ function Editor({ p, data, onClose: rawClose, onSaved, onReload }) {
   const put = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const text = (k) => ({ value: f[k], onChange: (e) => put(k, e.target.value) });
   const flip = (k) => ({ on: f[k], onClick: () => put(k, !f[k]) });
-  const stands = p.access || p.defaults[f.role];       // what they have as things are; never set = the defaults of the role picked
+  // What they have as things are; never set = the defaults of the role picked. Supply Forms: not saved = Full, '' = Hidden (access.granted).
+  const stands = { forms: 'full', ...(p.access || p.defaults[f.role]) };
   const access = f.access || stands;
-  const give = (key, level) => { const { [key]: _, ...rest } = access; put('access', level ? { ...rest, [key]: level } : rest); };
+  const give = (key, level) => { const { [key]: _, ...rest } = access; put('access', level || key === 'forms' ? { ...rest, [key]: level } : rest); };
 
   const next = { ...f, access, name: f.name.trim(), phone: f.phone.trim(), is_super: admin && f.is_super };     // Forms: a super user is an admin
   const changed = Object.keys(was).filter((k) => !same(next[k], was[k]) && (k !== 'managers' || managed) && (k !== 'team' || f.role !== 'rm'));
@@ -182,17 +183,19 @@ function Editor({ p, data, onClose: rawClose, onSaved, onReload }) {
             </section>
             <section>
               <h4 className="edit-sec-h">Forms</h4>
-              <div className="filter-block">
-                <label>Forms they can fill</label>
-                <Pills label="Forms they can fill"><Pill on={all} onClick={() => put('allowed_forms', all ? f.allowed_forms.filter((k) => k !== '*') : [...f.allowed_forms, '*'])}>All forms</Pill></Pills>
-                {!all && (
-                  <>
-                    <SearchableMultiSelect options={data.forms.map((x) => ({ value: x.key, label: x.label }))} value={f.allowed_forms.filter(listed)}
-                      onChange={(v) => put('allowed_forms', [...closed, ...v])} placeholder="Pick forms…" disabled={!data.can_save} />
-                    {closed.length > 0 && <Note>+ {plural(closed.length, 'closed form')}</Note>}
-                  </>
-                )}
-              </div>
+              {(admin || access.forms) && (
+                <div className="filter-block">
+                  <label>Forms they can fill</label>
+                  <Pills label="Forms they can fill"><Pill on={all} onClick={() => put('allowed_forms', all ? f.allowed_forms.filter((k) => k !== '*') : [...f.allowed_forms, '*'])}>All forms</Pill></Pills>
+                  {!all && (
+                    <>
+                      <SearchableMultiSelect options={data.forms.map((x) => ({ value: x.key, label: x.label }))} value={f.allowed_forms.filter(listed)}
+                        onChange={(v) => put('allowed_forms', [...closed, ...v])} placeholder="Pick forms…" disabled={!data.can_save} />
+                      {closed.length > 0 && <Note>+ {plural(closed.length, 'closed form')}</Note>}
+                    </>
+                  )}
+                </div>
+              )}
               <div className="filter-block">
                 <label>Rights</label>
                 <Pills label="Rights">

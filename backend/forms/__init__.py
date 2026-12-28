@@ -1,4 +1,4 @@
-"""Supply Forms (Phase 4): Forms 2, 3, 5, 9, My Properties, the admin panel and the external visit API, at /api/forms/*.
+"""Supply Forms (Phase 4): Forms 2, 3, 5, 9, the Supply Tracker's Edit (admin.py, visit.py) and the external visit API, at /api/forms/*.
 Ported from ohsupplyforms main `4d4f226` (openhouse-forms/): same paths under /api/forms, same request bodies, same SQL, same logs (dashboard
 'Forms': Transaction Management and our own counts read those rows). Everything of its own lives in this package.
 

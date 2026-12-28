@@ -1,7 +1,8 @@
-"""Supply Forms' admin panel and My Properties (server.js `/api/properties`, `/api/admin/*`, `/api/my-properties`).
+"""Supply Forms' property editor, replicate and add society (server.js `/api/admin/*`): the Supply Tracker's Edit button (user, Dec 28).
 
 No bank, KYC or loan column leaves here: those show only inside Form 3 / Form 5 (user, Dec 28). So the property editor has fewer fields than
-Forms' own. Not ported: the user list (our Users page) and "Cancelled Pre Token" (done in Transaction Management's deal page)."""
+Forms' own. Not ported: the list itself and My Properties (the Supply Tracker is that list), the user list (our Users page) and "Cancelled Pre Token" as a write: Forms wrote Transaction
+Management's database, which we only read. The box opens the deal there instead (tmd_deal)."""
 from __future__ import annotations
 
 import json
@@ -14,8 +15,7 @@ import psycopg2
 from flask import Blueprint, jsonify, request
 from psycopg2 import sql
 
-from .. import writes
-from ..api.auth import require_page
+from .. import db, writes
 from ..services.logs import hide
 from . import auth, history, slots, store
 
@@ -24,11 +24,6 @@ store.answers(bp)
 
 STAMPS = ("schedule_submitted_at", "visit_submitted_at", "token_submitted_at", "token_is_draft", "token_deal_submitted_at", "ama_submitted_at",
           "pending_request_submitted_at", "listing_submitted_at", "cp_bill_submitted_at", "final_submitted_at")
-PANEL = ("uid", "lead_id", "city", "locality", "society_name", "unit_no", "tower_no", "configuration", "owner_broker_name", "first_name", "last_name",
-         "contact_no", "assigned_by", "field_exec", "token_requested_by", "is_dead", "is_token_refunded", "replicated", "replicated_from",
-         "schedule_date", "schedule_time", *STAMPS, "created_at")
-MINE = ("uid", "city", "locality", "society_name", "unit_no", "tower_no", "floor", "area_sqft", "configuration", "demand_price", "source",
-        "owner_broker_name", "contact_no", "assigned_by", "field_exec", "schedule_date", "schedule_time", "is_dead", "is_token_refunded", *STAMPS)
 CANCELS = ("is_dead", "is_token_refunded")
 # Every field Forms' editor can change (its ADMIN_EDITABLE, as far as its page has a box for it), less the bank, KYC and loan ones.
 EDIT = ("city", "locality", "society_name", "unit_no", "tower_no", "floor", "area_sqft", "configuration", "demand_price", "source", "owner_broker_name",
@@ -51,37 +46,6 @@ SHOWN = (*EDIT, *STAMPS, "replicated", "replicated_from", "cancel_reason", "furn
          "ama_prop_docs", "signed_ama_url", "cp_ama_signed_url")
 
 
-def _tag(rows: list[dict]) -> list[dict]:
-    """society_category (1 / 2 / 3 or None) on each row, by society name; a name filed under two cities goes by the flat's city."""
-    bucket = lambda c: "noida" if (b := (c or "").strip().lower()) == "greater noida" else b
-    by_name: dict[str, dict] = {}
-    for s in store.query("SELECT lower(trim(society_name)) AS name, city, category FROM master_societies WHERE COALESCE(trim(society_name), '') <> ''"):
-        cities = by_name.setdefault(s["name"], {})
-        if cities.get(bucket(s["city"])) is None:
-            cities[bucket(s["city"])] = s["category"]
-    for r in rows:
-        cities = by_name.get((r["society_name"] or "").strip().lower(), {})
-        r["society_category"] = cities.get(bucket(r["city"]), next(iter(cities.values())) if len(cities) == 1 else None)
-    return rows
-
-
-def _flats(cols) -> list[dict]:
-    where, params = auth.visible_sql(auth.me())
-    return _tag(store.query(f"SELECT {', '.join(cols)} FROM properties WHERE TRUE{where} ORDER BY created_at DESC", params))
-
-
-@bp.get("/properties")
-@require_page("forms_admin")
-def panel():
-    return jsonify(_flats(PANEL))
-
-
-@bp.get("/my-properties")
-@require_page("forms_my_properties")
-def mine():
-    return jsonify(_flats(MINE))
-
-
 def _admin() -> dict:
     user = auth.me()
     if not user["is_admin"]:
@@ -94,7 +58,7 @@ LAT, LNG, MIN_YEAR = (27.8, 29.2), (76.3, 78.0), 1950       # the NCR box catche
 
 
 @bp.get("/admin/society-options")
-@require_page("forms_admin")
+@auth.edit_page
 def society_options():
     _admin()
     lists = store.query("SELECT " + ", ".join(f"ARRAY(SELECT DISTINCT {c}::text FROM master_societies WHERE {c} <> '' ORDER BY 1) AS {name}" for c, name in
@@ -110,7 +74,7 @@ def _number(v) -> float:
 
 
 @bp.post("/admin/society")
-@require_page("forms_admin")
+@auth.edit_page
 def add_society():
     user, b = _admin(), request.get_json(silent=True) or {}
     text = lambda k: str(b.get(k) or "").strip()
@@ -143,13 +107,35 @@ def add_society():
 def _shown(uid: str, user: dict) -> dict:
     row = store.read(uid, SHOWN, user)
     row["ama_prop_docs"] = hide(row["ama_prop_docs"])
-    return _tag([row])[0]
+    return row
 
 
 @bp.get("/admin/property/<uid>")
-@require_page("forms_admin")
+@auth.edit_page
 def property_detail(uid):
     return jsonify(_shown(uid, _admin()))
+
+
+TMD_WEB = "https://transaction-management-dashboard-black.vercel.app"
+
+
+@bp.get("/admin/property/<uid>/deal")
+@auth.edit_page
+def tmd_deal(uid):
+    """The flat's deal in Transaction Management, read only: {} = none yet. A pre-token cancel is asked for and approved on its page."""
+    store.read(uid, (), _admin())
+    conn = db.get_tmd_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""SELECT d.id, d.status = 'cancelled' AS cancelled, d.status = 'cancelled' AND d.cancel_phase = 'pre_token' AS pre_token,
+                                  EXISTS (SELECT 1 FROM finance_entries f WHERE f.deal_id = d.id AND f.kind = 'token_amount' AND f.booking_id IS NULL
+                                          AND COALESCE(trim(f.reference), '') <> '') AS token_paid,
+                                  EXISTS (SELECT 1 FROM cancel_requests c WHERE c.deal_id = d.id AND c.status = 'pending') AS asked
+                           FROM deals d JOIN units u ON u.id = d.unit_id WHERE u.property_uid = %s ORDER BY d.id DESC LIMIT 1""", (uid,))
+            deal = cur.fetchone()
+    finally:
+        conn.close()
+    return jsonify({**deal, "url": f"{TMD_WEB}/deals/{deal['id']}"} if deal else {})
 
 
 def _ticked(v) -> bool:
@@ -180,7 +166,7 @@ def _same(old, new) -> bool:
 
 
 @bp.post("/admin/property/<uid>")
-@require_page("forms_admin")
+@auth.edit_page
 def property_save(uid):
     """{column: new value, …, cancel_reason?}: only what the person changed. Compared with the locked row, and only what differs is written."""
     user, b = _admin(), request.get_json(silent=True) or {}
@@ -252,7 +238,7 @@ FRESH = ("uid", "source", "lead_id", "created_at", "updated_at", "replicated", "
 
 
 @bp.post("/admin/property/<uid>/replicate")
-@require_page("forms_admin")
+@auth.edit_page
 def replicate(uid):
     """{source: CP | Direct, lead_id?}: the flat again under a new OH ID, live; the old row is marked replicated."""
     user, b = _admin(), request.get_json(silent=True) or {}

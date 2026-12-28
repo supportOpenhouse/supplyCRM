@@ -108,26 +108,7 @@ def uncancel(uid):
     raise store.Stop({"error": history.UNCANCEL_LOCK_MSG, "uncancel_locked": True}, 409)
 
 
-# The four below are buttons of My Properties, which every Forms person has, with or without Form 2 (Forms let them through too).
-
-@bp.post("/reassign/<uid>")
-@require_page("forms_my_properties")
-def reassign(uid):
-    user, field_exec = auth.me(), (request.get_json(silent=True) or {}).get("field_exec")
-    if not field_exec:
-        raise store.Stop("Select a person")
-
-    def write(cur):
-        p = store.lock(cur, uid, MOVE, user)
-        slots.check(cur, field_exec, p["schedule_date"], p["schedule_time"], uid)
-        store.save(cur, uid, {"field_exec": field_exec, "updated_at": writes.NOW})
-        store.note(cur, uid, "visit_reassigned", "schedule", user, {"old_exec": p["field_exec"], "new_exec": field_exec})
-        return p
-    p = store.run(uid, write)
-    store.later(whatsapp.visit_reassigned, p, field_exec, user)
-    store.later(calendar.sync, uid, "update", user["id"])
-    return jsonify({"success": True, "uid": uid, "field_exec": field_exec})
-
+# Moving a visit: the Supply Tracker's Edit (Forms: My Properties).
 
 def moved(p: dict, day, time) -> dict:
     """The columns of a new date / time; the old date goes into the history only when the date really changes."""
@@ -137,33 +118,8 @@ def moved(p: dict, day, time) -> dict:
     return out
 
 
-@bp.post("/reschedule/<uid>")
-@require_page("forms_my_properties")
-def reschedule(uid):
-    user, d = auth.me(), request.get_json(silent=True) or {}
-    day, time = d.get("schedule_date"), d.get("schedule_time")
-    if not day:
-        raise store.Stop("Date is required")
-    if not time:
-        raise store.Stop("Time is required")
-    if str(day) < history.today():
-        raise store.Stop("Cannot schedule in the past")
-
-    def write(cur):
-        p = store.lock(cur, uid, MOVE, user)
-        if p["visit_submitted_at"]:
-            raise store.Stop("Visit already completed, cannot reschedule")
-        slots.check(cur, p["field_exec"], day, time, uid)
-        store.save(cur, uid, moved(p, day, time))
-        store.note(cur, uid, "visit_rescheduled", "schedule", user,
-                   {"old_date": p["schedule_date"], "new_date": day, "old_time": p["schedule_time"], "new_time": time})
-    store.run(uid, write)
-    store.later(calendar.sync, uid, "update", user["id"])
-    return jsonify({"success": True, "uid": uid, "schedule_date": day, "schedule_time": time})
-
-
 @bp.post("/update/<uid>")
-@require_page("forms_my_properties")
+@auth.edit_page
 def update(uid):
     """Reassign and reschedule in one save."""
     user, d = auth.me(), request.get_json(silent=True) or {}
@@ -194,7 +150,7 @@ def update(uid):
 
 
 @bp.post("/notify/<uid>")
-@require_page("forms_my_properties")
+@auth.edit_page
 def notify(uid):
     user = auth.me()
     p = store.read(uid, (*whatsapp.VISIT_COLS, "schedule_submitted_at"), user)

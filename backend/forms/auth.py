@@ -2,10 +2,26 @@
 
 Pages (services/access.py): a form's page = its key in the person's Forms `allowed_forms` ('*' = all), or an admin. Level "full" once
 FORMS_OPEN=1, before that only admins, "read". So require_page is the whole gate; bodies only need `me()` and the flat check.
+What the Supply Tracker edits (moving a visit, the property editor, add society) goes by that page's level instead: edit_page.
 
 The flat check is new: Forms sent the whole record of any UID to anyone with the form. Here the same people who see a flat in the form's own
 list may open and save it (Forms utils/visibility.js): assigned_by, field_exec or token_requested_by is their name or a name in their team."""
-from flask import g
+from functools import wraps
+
+from flask import g, jsonify, request
+
+from .. import config
+from ..api.auth import require_page
+
+
+def edit_page(fn):
+    """An edit made from the Supply Tracker: its level (units), and saving only where the forms are open (config.FORMS_OPEN)."""
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        if request.method != "GET" and not config.FORMS_OPEN:
+            return jsonify({"error": "This saves on the live site only"}), 403
+        return fn(*args, **kwargs)
+    return require_page("units")(wrapper)
 
 
 def me() -> dict:

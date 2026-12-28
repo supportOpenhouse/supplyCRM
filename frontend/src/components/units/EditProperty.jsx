@@ -1,25 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../../api/client.js';
-import { IconCalendar, IconClose, IconDownload, IconPlus } from '../../components/icons.jsx';
-import PageState from '../../components/PageState.jsx';
-import ReadOnly from '../../components/ReadOnly.jsx';
-import SlideText from '../../components/SlideText.jsx';
-import Pager from '../../components/units/Pager.jsx';
-import SortHead from '../../components/units/SortHead.jsx';
-import Toolbar, { useFilters } from '../../components/units/Toolbar.jsx';
-import { canOpen, lookOnly, useAuth } from '../../contexts/AuthContext.jsx';
-import { dateOnly, formatDateShort, todayISO } from '../../utils/format.js';
+import { lookOnly, useAuth } from '../../contexts/AuthContext.jsx';
+import { Area, asList, DateIn, Field, Num, Pick, Pills, Text, time12, useOptions } from '../../forms/kit.jsx';
+import { formatDateShort, todayISO } from '../../utils/format.js';
 import { toast } from '../../utils/toast.js';
 import useGet from '../../utils/useGet.js';
 import { useModalExit } from '../../utils/useModalExit.js';
-import { Area, asList, DateIn, Field, Num, Pick, Pills, Text, useOptions } from '../kit.jsx';
-import { Boxes, paged, Stage, STAGES, stageOf, STEPS, Tier, unitOf, VisitCalendar } from './MyProperties.jsx';
-import './Admin.css';
+import { IconClose } from '../icons.jsx';
+import PageState from '../PageState.jsx';
+import ReadOnly from '../ReadOnly.jsx';
+import SearchableMultiSelect from '../SearchableMultiSelect.jsx';
+import { flatName } from './bits.jsx';
+import './EditProperty.css';
 
+// The Supply Tracker's Edit button and Add Society: what Supply Forms had in its Admin panel and My Properties (user, Dec 28). Server: backend/forms/
+// admin.py and visit.py. Loaded when first opened (UnitDropdown LeadTools, pages/Units.jsx).
+const STEPS = [['Schedule', 'schedule_submitted_at'], ['Visit', 'visit_submitted_at'], ['Token Req', 'token_submitted_at'], ['Deal Terms', 'token_deal_submitted_at'],
+  ['AMA Req', 'ama_submitted_at'], ['AMA Signed', 'pending_request_submitted_at'], ['Listing', 'listing_submitted_at'], ['CP Bill', 'cp_bill_submitted_at'], ['Key Handover', 'final_submitted_at']];
 const when = (iso) => (iso ? new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : '');
-const BOXES = { ...STAGES, replicated: ['Others', 'Future prospect'] };
 // A bank's, a KYC or a loan field is never here (user, Dec 28): backend/forms/admin.py doesn't send one.
 
 // ── The editor: Forms' sections, in its order. [label, column, kind, options]; a column shown in two sections is one value.
@@ -124,6 +123,16 @@ function Replicate({ uid, onDone, onCancel }) {
   );
 }
 
+// Cancelled Pre Token cancels the deal in Transaction Management, which this app only reads: the button opens the deal there, where it is asked
+// for with a reason and approved by an admin.
+function PreToken({ p, ama }) {
+  const { data: d, error } = useGet(`/api/forms/admin/property/${encodeURIComponent(p.uid)}/deal`, true);
+  const why = error ? 'Transaction Management could not be read' : !d ? 'Loading…' : !d.id ? 'No deal in Transaction Management yet' : d.pre_token ? 'Already cancelled before the token'
+    : d.cancelled ? 'The deal is already cancelled' : d.token_paid ? 'The token is paid: use Cancelled Post Token' : ama ? 'AMA signed: it can’t be cancelled as pre token' : '';
+  if (why) return <span className="fm-tick muted" title={why}><input type="checkbox" checked={!!d?.pre_token} disabled readOnly /> Cancelled Pre Token <small>({why})</small></span>;
+  return <a className="btn-ghost" href={d.url} target="_blank" rel="noopener noreferrer" title="Opens the deal in Transaction Management: press Cancel Pre-Token there and give the reason">{d.asked ? 'Cancelled Pre Token: waiting for approval ↗' : 'Cancelled Pre Token ↗'}</a>;
+}
+
 // Everything about one saved state of the flat; a save or a reload mounts it anew (key), so `was` is always what the server last said.
 function EditorBody({ p, o, onSaved, onClose, onReplicated }) {
   const [was] = useState(() => toForm(p));
@@ -155,7 +164,7 @@ function EditorBody({ p, o, onSaved, onClose, onReplicated }) {
   }
   return (
     <>
-      <ReadOnly page="forms_admin">
+      <ReadOnly page="units">
         <ol className="un-steps">
           {STEPS.map(([label, col]) => <li key={col} title={when(p[col])} className={p[col] ? 'done' : ''}><strong>{label}</strong>{p[col] && <small>{formatDateShort(p[col])}</small>}</li>)}
         </ol>
@@ -166,18 +175,18 @@ function EditorBody({ p, o, onSaved, onClose, onReplicated }) {
                 <input type="checkbox" checked={f[k]} disabled={!!p[k] || ama} onChange={(e) => put(k, e.target.checked)} /> {label}
               </label>
             ))}
+            <PreToken p={p} ama={ama} />
             <span className="toolbar-spacer" />
             <button type="button" className="btn-ghost" disabled={!!p.replicated || replicating} title={p.replicated ? 'Already replicated' : ''} onClick={() => setReplicating(true)}>{p.replicated ? 'Already replicated' : 'Replicate Property'}</button>
           </div>
           {p.cancel_reason && <p className="un-warn">{p.cancel_reason}</p>}
           {ama && <p className="muted">AMA signed: it can&apos;t be cancelled here. Record a post-AMA cancellation in Transaction Management.</p>}
-          {!ama && !p.is_dead && !p.is_token_refunded && <p className="muted">Cancelled before the token was paid? Do it on the deal&apos;s page in Transaction Management.</p>}
           {ticked.length > 0 && <Field label="Cancel reason" req hint="This cannot be undone once saved."><input type="text" autoFocus value={reason} onChange={(e) => setReason(e.target.value)} /></Field>}
         </section>
         {replicating && <Replicate uid={p.uid} onDone={onReplicated} onCancel={() => setReplicating(false)} />}
       </ReadOnly>
       <input type="text" className="fm-find" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a field" placeholder="Find a field: AMA date, CP code, Form 3…" />
-      <ReadOnly page="forms_admin">
+      <ReadOnly page="units">
         {!sections.length && <div className="empty-state">No field by that name. Bank, KYC and loan details are only in Form 3 and Form 5.</div>}
         {sections.map(([title, fields]) => (
           <section key={title}>
@@ -195,13 +204,44 @@ function EditorBody({ p, o, onSaved, onClose, onReplicated }) {
       <div className="us-foot">
         {error && <div className="modal-error" role="alert">{error}</div>}
         <div className="modal-actions">
-          <button type="button" className={ticked.length ? 'btn-ghost btn-danger' : 'btn-primary'} disabled={busy || !changed.length || !!lookOnly(user, 'forms_admin')} onClick={save}>
+          <button type="button" className={ticked.length ? 'btn-ghost btn-danger' : 'btn-primary'} disabled={busy || !changed.length || !!lookOnly(user, 'units')} onClick={save}>
             {ticked.length ? 'Cancel this property' : `Save${changed.length ? ` ${changed.length} change${changed.length === 1 ? '' : 's'}` : ''}`}
           </button>
           <button type="button" className="btn-ghost" onClick={onClose}>Close</button>
         </div>
       </div>
     </>
+  );
+}
+
+// Re-assign / reschedule a visit that isn't done yet: `v` = one of the flat's visits (api/units). Forms' own box: the date and time go along as shown.
+function Move({ v, onSaved }) {
+  const names = useOptions()?.options.assignedToList;
+  const [exec, setExec] = useState('');
+  const [date, setDate] = useState(v.visit_date || '');
+  const [time, setTime] = useState(v.visit_time || '');
+  async function save() {
+    if (!exec && !date && !time) { toast('Change at least one field', 'error'); return; }
+    if (date && date < todayISO()) { toast('Cannot schedule in the past', 'error'); return; }
+    const say = [exec && `Re-assign to ${exec}`, (date || time) && `Reschedule to ${date ? formatDateShort(date) : '(same)'} at ${time12(time) || '(same)'}`].filter(Boolean);
+    if (!window.confirm(`${v.ref}:\n${say.join('\n')}\n\nProceed?`)) return;
+    const id = encodeURIComponent(v.ref);
+    try {
+      await api.post(`/api/forms/visit/update/${id}`, { ...(exec && { field_exec: exec }), ...(date && { schedule_date: date }), ...(time && { schedule_time: time }) }, { toast: 'Updated successfully' });
+    } catch { return; }       // the client has shown why
+    if (!exec) api.post(`/api/forms/visit/notify/${id}`, undefined, { silent: true }).catch(() => {});       // a re-assign sends its own WhatsApp
+    onSaved();
+  }
+  return (
+    <ReadOnly page="units">
+      <p className="muted">Now: {[v.field_exec || 'nobody assigned', formatDateShort(v.visit_date), time12(v.visit_time)].filter(Boolean).join(' · ')}</p>
+      <div className="fm-move">
+        <label>Re-assign To<SearchableMultiSelect single options={names || []} value={exec} onChange={(v) => setExec(v || '')} placeholder="Select…" disabled={!names} /></label>
+        <label>Reschedule<input type="date" value={date} min={todayISO()} onChange={(e) => setDate(e.target.value)} /></label>
+        <label>Time<input type="time" value={time} onChange={(e) => setTime(e.target.value)} /></label>
+        <button type="button" className="btn-primary" onClick={save}>Update</button>
+      </div>
+    </ReadOnly>
   );
 }
 
@@ -225,7 +265,7 @@ function Modal({ title, className, onClose: rawClose, children }) {
     </div>, document.body);
 }
 
-function Editor({ uid, onClose, onSaved, onOpen }) {
+function Property({ uid, onClose, onSaved, onOpen }) {
   const [state, setState] = useState({ n: 0 });       // n: a new form for every answer of the server
   const options = useOptions();
   useEffect(() => {
@@ -235,20 +275,33 @@ function Editor({ uid, onClose, onSaved, onOpen }) {
     return () => { live = false; };
   }, [uid]);
   const { p, n, error } = state;
+  if (!p || !options) return <PageState error={error} label="Loading the property" />;
+  return <EditorBody key={n} p={p} o={options.options} onClose={onClose} onSaved={(next) => { setState((s) => ({ n: s.n + 1, p: next })); onSaved(); }} onReplicated={(next) => { onSaved(); onOpen(next); }} />;
+}
+
+// The Edit button of a flat `u` (api/units.py _edit): u.edit 'visit' = move its coming visit, 'all' = that and every field, for admins.
+// A flat with several Forms records: an admin picks which one.
+export default function EditProperty({ u, onClose, onSaved }) {
+  const refs = u.visits.map((v) => v.ref).filter((r) => !r.startsWith('LEGACY-'));
+  const [uid, setUid] = useState(refs.includes(u.linked?.visit) ? u.linked.visit : refs[0]);
+  const all = u.edit === 'all';
+  const v = u.visits.find((x) => x.ref === uid);
   return (
-    <Modal title={uid} className="fm-editor" onClose={onClose}>
-      {(close) => (!p || !options ? <PageState error={error} label="Loading the property" /> : (
+    <Modal title={all ? 'Edit property' : 'Edit visit'} className={all ? 'fm-editor' : ''} onClose={onClose}>
+      {(close) => (
         <>
-          <div className="fm-editor-flat"><Tier p={p} />{[unitOf(p), p.society_name, p.city].filter(Boolean).join(' · ')} <Stage p={p} /></div>
-          <EditorBody key={n} p={p} o={options.options} onClose={close} onSaved={(next) => { setState((s) => ({ n: s.n + 1, p: next })); onSaved(); }} onReplicated={(next) => { onSaved(); onOpen(next); }} />
+          <div className="fm-editor-flat">{[uid, u.society, flatName(u), u.city].filter(Boolean).join(' · ')}</div>
+          {all && refs.length > 1 && <div className="fm-pills" role="group" aria-label="Which record">{refs.map((r) => <button key={r} type="button" aria-pressed={r === uid} className={r === uid ? 'pill pill-on' : 'pill'} onClick={() => setUid(r)}>{r}</button>)}</div>}
+          {v?.stage === 'Visit scheduled' && <section className="fm-box"><h4 className="edit-sec-h">Visit</h4><Move key={`${uid} ${v.visit_date} ${v.visit_time} ${v.field_exec}`} v={v} onSaved={() => { onSaved(); if (!all) close(); }} /></section>}
+          {all && <Property uid={uid} onClose={close} onSaved={onSaved} onOpen={setUid} />}
         </>
-      ))}
+      )}
     </Modal>
   );
 }
 
 const NO_SOCIETY = { city: '', locality: '', micro_market: '', society_name: '', possession_year: '', latitude: '', longitude: '' };
-function AddSociety({ onClose }) {
+export function AddSociety({ onClose }) {
   const { data: o } = useGet('/api/forms/admin/society-options', true);
   const [f, setF] = useState(NO_SOCIETY);
   const [same_mm, setSame] = useState(true);
@@ -288,131 +341,5 @@ function AddSociety({ onClose }) {
         </form>
       )}
     </Modal>
-  );
-}
-
-// ── The list ──
-const COLS = [['uid', 'UID', 130], [null, 'Stage', 140], [null, 'Actions', 125], ['city', 'City', 90], ['society_name', 'Society', null], [null, 'Unit', 90], [null, 'Owner', 130], [null, 'Phone', 110],
-  ['assigned_by', 'Assigned By', 120], ['field_exec', 'Assigned To', 120], ['token_requested_by', 'Token By', 120], ['last', 'Last Activity', 120, false, 'desc']];
-const ACTIVITY = ['schedule_submitted_at', 'visit_submitted_at', 'token_submitted_at', 'token_deal_submitted_at', 'ama_submitted_at', 'final_submitted_at', 'cp_bill_submitted_at', 'listing_submitted_at'];
-const lastOf = (p) => ACTIVITY.map((k) => p[k]).filter(Boolean).sort().at(-1) || p.created_at || '';
-const DAYS = [['today', 'Today'], ['yesterday', 'Yesterday'], ['7', 'Last 7 Days'], ['30', 'Last 30 Days'], ['range', 'Dates']];
-const back = (n) => { const d = new Date(`${todayISO()}T12:00`); d.setDate(d.getDate() - n); return dateOnly(d); };
-function span(params) {       // [from, to], '' = open
-  const day = params.get('day');
-  if (day === 'today') return [todayISO(), ''];
-  if (day === 'yesterday') return [back(1), back(1)];
-  if (day === '7' || day === '30') return [back(Number(day)), ''];
-  return day === 'range' ? [params.get('from') || '', params.get('to') || ''] : ['', ''];
-}
-const openPdf = async (uid) => {
-  const w = window.open('', '_blank');
-  try { w.location = URL.createObjectURL(await api.download(`/api/forms/final/pdf/${encodeURIComponent(uid)}`)); } catch (e) { w?.close(); toast(e.data?.error || e.message, 'error'); }
-};
-function Actions({ p }) {
-  if (p.is_dead || p.is_token_refunded) return '—';
-  const to = (page, label) => <Link className="inv-link" to={`/forms/${page}/${encodeURIComponent(p.uid)}`} onClick={(e) => e.stopPropagation()}>{label}</Link>;
-  return (
-    <SlideText>
-      <span className="fm-acts">
-        {!p.visit_submitted_at && to('visit', 'Visit')}
-        {p.visit_submitted_at && !p.token_submitted_at && to('token-request', 'Token')}
-        {p.token_deal_submitted_at && !p.pending_request_submitted_at && to('co-owner', 'CoOwner/Loan')}
-        {p.pending_request_submitted_at && !p.final_submitted_at && to('key-handover', 'KeyHO')}
-        {p.final_submitted_at && <button type="button" className="btn-link" onClick={(e) => { e.stopPropagation(); openPdf(p.uid); }}>PDF</button>}
-      </span>
-    </SlideText>
-  );
-}
-function exportCsv(rows) {
-  if (!rows.length) { toast('No data to export', 'error'); return; }
-  const day = (v) => (v ? formatDateShort(v) : '');
-  const label = (p) => BOXES[stageOf(p)]?.[0] || '';
-  const table = [['#', 'UID', 'Lead ID', 'Stage', 'City', 'Society', 'Unit', 'Tower', 'Owner', 'Phone', 'Assigned By', 'Assigned To', 'Token By', 'Schedule Date', 'Last Activity'],
-    ...rows.map((p, i) => [i + 1, p.uid, p.lead_id, label(p), p.city, p.society_name, p.unit_no, p.tower_no, p.owner_broker_name, p.contact_no, p.assigned_by, p.field_exec, p.token_requested_by, day(p.schedule_date), day(p.last)])];
-  const url = URL.createObjectURL(new Blob([table.map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n')], { type: 'text/csv' }));
-  const a = document.createElement('a');
-  a.href = url; a.download = `openhouse_properties_${todayISO()}.csv`; a.click();
-  URL.revokeObjectURL(url);
-}
-
-export default function Admin() {
-  const { data, error, reload } = useGet('/api/forms/properties');
-  const [params, set] = useFilters();
-  const { user } = useAuth();
-  const { uid: linked } = useParams();          // /forms/admin/OHND1001 opens that property; a row opens it as ?uid=, so the filters stay
-  const nav = useNavigate();
-  const [adding, setAdding] = useState(false);
-  const [calendar, setCalendar] = useState(false);
-  useEffect(() => {       // Ctrl / ⌘ K: to the search box, as in Forms
-    const onKey = (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'k') { e.preventDefault(); document.querySelector('.toolbar .search-form input')?.select(); } };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, []);
-  if (!data) return <PageState error={error} label="Loading properties" />;
-
-  const admin = user.role === 'admin';
-  const uid = admin && (linked || params.get('uid'));
-  const open = (v) => { if (admin) set({ uid: v, page: params.get('page') }); };
-  const close = () => (linked ? nav('/forms/admin') : open(''));
-
-  const list = (k) => (params.get(k) || '').split('|').filter(Boolean);
-  const [picked, by, needle, city, [from, to]] = [list('stage'), list('by'), (params.get('q') || '').toLowerCase(), params.get('city'), span(params)];
-  const day = (p) => dateOnly(p.last) || '';
-  const found = data.map((p) => ({ ...p, last: lastOf(p) })).filter((p) => (!city || p.city === city) && (!by.length || by.includes(p.assigned_by)) && (!params.get('draft') || (p.token_is_draft && !p.is_dead))
-    && (!needle || [p.uid, p.lead_id, p.society_name, p.owner_broker_name, p.assigned_by, p.token_requested_by, p.contact_no, p.field_exec].join('\n').toLowerCase().includes(needle))
-    && ((!from && !to) || (day(p) && (!from || day(p) >= from) && (!to || day(p) <= to))));
-  const rows = found.filter((p) => !picked.length || picked.includes(stageOf(p)));
-  const [key, dir] = (params.get('sort') || '').split(':');       // nothing picked: the newest first, as the server sends them
-  if (key) { const v = (p) => String(p[key] || '').toLowerCase(); rows.sort((a, b) => (dir === 'desc' ? -1 : 1) * (v(a) < v(b) ? -1 : v(a) > v(b) ? 1 : 0)); }
-  const page = paged(rows, params);
-  const filters = { fields: [
-    { type: 'pick', key: 'by', label: 'Assigned By', options: [...new Set(data.map((p) => p.assigned_by).filter(Boolean))].sort(), placeholder: 'ALL' },
-    { type: 'pills', key: 'day', label: 'Last activity', options: DAYS },
-    { type: 'range', keys: ['from', 'to'], label: 'From and to', input: 'date', when: (f) => f.day === 'range' },
-    { type: 'pills', key: 'draft', label: 'Token request', options: [['1', 'Drafts only']] }] };
-  const name = (v, patch) => (v ? <button type="button" className="fm-name" onClick={(e) => { e.stopPropagation(); set(patch); }}><SlideText>{v}</SlideText></button> : '—');
-  return (
-    <>
-      {error && <div className="banner">{error}</div>}
-      <div className="fm-tools">
-        <span className="muted">{canOpen(user, 'users') && <>Who may use which form is set on the <Link className="inv-link" to="/forms/users">Users page</Link>.</>}</span>
-        <button type="button" className="btn-ghost" onClick={() => setCalendar(true)}><IconCalendar size={16} /> Visit Calendar</button>
-        <button type="button" className="btn-ghost" onClick={() => exportCsv(rows)}><IconDownload size={16} /> Export CSV</button>
-        {admin && <ReadOnly page="forms_admin"><button type="button" className="btn-primary" onClick={() => setAdding(true)}><IconPlus size={16} /> Add Society</button></ReadOnly>}
-      </div>
-      <Toolbar params={params} set={set} filters={filters} placeholder="Search any lead: OH ID, lead ID, society, name, phone" />
-      <Boxes rows={found} stages={BOXES} picked={picked} onPick={(k) => set({ stage: k.join('|') })} />
-      <Pager data={page} set={set} />
-      {!rows.length ? <div className="card-block"><div className="empty-state">No results</div></div> : (
-        <div className="inv-table-wrap">
-          <table className="inv-table un-table un-strict fm-panel">
-            <SortHead cols={COLS} sort={params.get('sort')} fallback=":" onSort={(sort) => set({ sort })} />
-            <tbody>
-              {page.items.map((p) => (
-                <tr key={p.uid} className={`inv-row ${p.is_dead || p.is_token_refunded || p.replicated ? 'usr-inactive' : ''}`} tabIndex={admin ? 0 : undefined}
-                  onClick={() => open(p.uid)} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) open(p.uid); }}>
-                  <td><SlideText className="inv-td-id">{p.uid}</SlideText>{p.lead_id && <SlideText className="un-sub">{p.lead_id}</SlideText>}</td>
-                  <td><Stage p={p} /></td>
-                  <td><Actions p={p} /></td>
-                  <td><SlideText>{p.city || '—'}</SlideText></td>
-                  <td><SlideText className="inv-td-society"><Tier p={p} />{p.society_name || '—'}</SlideText></td>
-                  <td><SlideText>{unitOf(p) || '—'}</SlideText></td>
-                  <td><SlideText>{p.owner_broker_name || '—'}</SlideText></td>
-                  <td><SlideText>{p.contact_no || '—'}</SlideText></td>
-                  <td>{name(p.assigned_by, { by: p.assigned_by })}</td>
-                  <td><SlideText>{p.field_exec || '—'}</SlideText></td>
-                  <td>{name(p.token_requested_by, { q: p.token_requested_by })}</td>
-                  <td>{formatDateShort(p.last)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {uid && <Editor uid={uid} onClose={close} onSaved={reload} onOpen={(v) => (linked ? nav(`/forms/admin/${encodeURIComponent(v)}`) : open(v))} />}
-      {calendar && <VisitCalendar rows={data} onClose={() => setCalendar(false)} onPick={(v) => (admin ? open(v) : set({ q: v, stage: '' }))} />}
-      {adding && <AddSociety onClose={() => setAdding(false)} />}
-    </>
   );
 }

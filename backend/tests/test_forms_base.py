@@ -41,10 +41,14 @@ def at(email, page):
 
 def test_levels():
     base()
-    assert (at("asha@openhouse.in", "forms_visit"), at("asha@openhouse.in", "forms_token_request"), at("asha@openhouse.in", "forms_my_properties")) == ("full", None, "full")
-    assert (at("mina@openhouse.in", "forms_token_request"), at("mina@openhouse.in", "forms_admin"), at("admin@openhouse.in", "forms_admin")) == ("full", "read", "full")
+    assert (at("asha@openhouse.in", "forms_visit"), at("asha@openhouse.in", "forms_token_request")) == ("full", None)
+    assert (at("mina@openhouse.in", "forms_token_request"), at("admin@openhouse.in", "forms_final")) == ("full", "full")
+    # the setting "Supply Forms" on top: saved without it = Full, Read = look only, '' = Hidden
+    for i, (given, want) in enumerate((({"cp": "read"}, ("full", None)), ({"forms": "read"}, ("read", None)), ({"forms": ""}, (None, None)))):
+        person(f"r{i}@openhouse.in", f"R{i}", allowed_forms=["visit"], supplycrm_access=Json(given))
+        assert tuple(at(f"r{i}@openhouse.in", k) for k in ("forms_visit", "forms_token_request")) == want, given
     config.FORMS_OPEN = False
-    assert (at("asha@openhouse.in", "forms_visit"), at("mina@openhouse.in", "forms_admin"), at("admin@openhouse.in", "forms_visit")) == (None, None, "read")
+    assert (at("asha@openhouse.in", "forms_visit"), at("mina@openhouse.in", "forms_final"), at("admin@openhouse.in", "forms_visit")) == (None, None, "read")
 
 
 def test_flat_check_and_save():

@@ -53,6 +53,10 @@ const CP_SCREENS = CP_PAGES.filter((p) => p.load).map((p) => ({ ...p, Page: lazy
 
 // Supply Forms' screens (ours, ./forms/pages), loaded only when one is opened: rows of ./forms/pages.js.
 const FORMS_SCREENS = FORMS_PAGES.map((p) => ({ ...p, Page: lazy(p.load) }));
+function ToUnit() {
+  const { id } = useParams();
+  return <Navigate to={id ? `/units/${encodeURIComponent(id)}` : '/units'} replace />;
+}
 // /forms = the first one they may open.
 function FormsHome() {
   const { user } = useAuth();
@@ -97,6 +101,8 @@ export default function App() {
               <Route key={path} path={`${path}/:uid?`} element={<RequireAuth page={page}><Page /></RequireAuth>} />
             ))}
             {sharedPages('/forms')}
+            {/* gone from Supply Forms: the Supply Tracker's Edit does their work (user, Dec 28). Old links still open the flat. */}
+            {['admin', 'my-properties'].map((k) => <Route key={k} path={`/forms/${k}/:id?`} element={<ToUnit />} />)}
             <Route path="/forms/*" element={<FormsHome />} />
             {sharedPages('/cp')}{/* outside CpSection: CP's styles are for CP's screens */}
             <Route path="/team" element={<Navigate to="/users?view=teams" replace />} />

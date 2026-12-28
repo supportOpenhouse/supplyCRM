@@ -5,6 +5,7 @@ import { api } from '../api/client.js';
 import SlideTabs from '../components/SlideTabs.jsx';
 import SlideText, { slideOnHover } from '../components/SlideText.jsx';
 import PageState from '../components/PageState.jsx';
+import VisitCalendar from '../components/VisitCalendar.jsx';
 import { Bars, fmtP } from '../components/analytics/ui.jsx';
 import Pager from '../components/units/Pager.jsx';
 import SortHead from '../components/units/SortHead.jsx';
@@ -31,6 +32,7 @@ const FILTERS = {
     { type: 'pills', key: 'moved', label: 'Rescheduled', options: [['1', 'Moved at least once']] },
   ],
 };
+const CALENDAR_FILTERS = { ...FILTERS, fields: FILTERS.fields.filter((f) => ['exec', 'owner', 'mm', 'source'].includes(f.key)) };      // the month is picked on the calendar
 
 // Calendar dates are handled as plain 'YYYY-MM-DD' in UTC, so no timezone can shift the day.
 const utc = (iso) => new Date(`${iso}T00:00:00Z`);
@@ -181,16 +183,15 @@ export default function Visits() {
   const [params, set] = useFilters();
   const [slot, setSlot] = useState(null);
   useEffect(() => { setSlot(document.getElementById('topbar-slot')); }, []);
-  const table = params.get('view') === 'table';
+  const view = params.get('view') || '';
   return (
     <>
       {slot && createPortal(
         <SlideTabs className="view-toggle">
-          <button type="button" className={table ? '' : 'on'} onClick={() => set({ view: '' })}>Summary</button>
-          <button type="button" className={table ? 'on' : ''} onClick={() => set({ view: 'table' })}>Table</button>
+          {[['', 'Summary'], ['table', 'Table'], ['calendar', 'Calendar']].map(([k, l]) => <button key={k} type="button" className={view === k ? 'on' : ''} onClick={() => set({ view: k })}>{l}</button>)}
         </SlideTabs>, slot)}
-      <Toolbar params={params} set={set} filters={table ? FILTERS : undefined} placeholder="Search society, unit, ID, phone, field exec" />
-      {table ? <List params={params} set={set} /> : <Summary params={params} set={set} />}
+      <Toolbar params={params} set={set} filters={{ table: FILTERS, calendar: CALENDAR_FILTERS }[view]} placeholder="Search society, unit, ID, phone, field exec" />
+      {view === 'table' ? <List params={params} set={set} /> : view === 'calendar' ? <VisitCalendar params={params} set={set} status={STATUS} /> : <Summary params={params} set={set} />}
     </>
   );
 }
