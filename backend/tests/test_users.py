@@ -494,8 +494,8 @@ def test_log():
         "name": {"old": "Ravi R", "new": "Ravi Rao"}, "phone": {"old": "9810000001", "new": None}, "is_manager": {"old": False, "new": True},
         "allowed_forms": {"old": ["visit", "admin_p", "token-deal", "cp-bill"], "new": ["visit", "token-deal", "cp-bill"]},
         "managers": {"old": ["Lead L"], "new": ["Top T"]}, "supplycrm_access": {"old": None, "new": {"tracker": "full"}}}}, d["details"]
-    shown = logs.page(None, 10, {"action": "user_updated"})
-    assert len(shown) == 1 and shown[0]["ref"] is None and shown[0]["details"] == d["details"], shown                         # and our Logs page hides none of it
+    shown = logs.rows(logs.find({"action": ["user_updated"]}, "at", True, 10)[1])
+    assert len(shown) == 1 and shown[0]["uid"] is None and shown[0]["details"] == d["details"], shown                         # and our Logs page hides none of it
     both = seed_forms_user("both@openhouse.in", name="Both", is_admin=True, is_manager=True)["id"]
     one("props", "DELETE FROM activity_logs RETURNING id")
     saved(both, {"role": "rm"})

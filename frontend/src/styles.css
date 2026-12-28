@@ -2364,8 +2364,17 @@ button.cpm-item { width: 100%; text-align: left; font: inherit; color: inherit; 
 /* Home's two task cards (home-quad, where Tickets made three) stay side by side down to Direct's own 900px (.task-grid). */
 @media (min-width: 901px) { .task-grid.home-quad { grid-template-columns: 1fr 1fr; } }
 
-/* Logs: its four filters on one line */
-.log-bar > * { flex: 1 1 170px; width: auto; }
+/* Logs: Direct's one-line filter bar with an App box more, so it may take a second line. A box with a pick shows it dark, not as a hint. */
+.log-bar { flex-wrap: wrap; }
+.log-bar .al-filter-input { flex: 1 1 250px; }
+.log-pick { flex: 1 1 140px; min-width: 0; }
+.log-pick.on .sms-input::placeholder { color: var(--text); font-weight: 600; opacity: 1; }
+.log-table th, .log-table td { padding-left: 10px; padding-right: 10px; }
+.log-table .al-action { min-width: 150px; line-height: 1.6; }
+.log-table .al-action code { box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.log-table td:last-child { width: 100%; min-width: 225px; overflow-wrap: anywhere; }
+.log-table .cat-pill { white-space: nowrap; }
+@media (max-width: 760px) { .log-bar .al-date-range { flex: 1 1 100%; min-width: 0; } .log-bar .al-date { flex: 1 1 0; width: 0; min-width: 0; padding-left: 8px; padding-right: 8px; } }
 
 /* Super admin "view as" (components/ViewAs.jsx, Layout's bar) */
 .view-as-bar { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 0; border-radius: 0; }

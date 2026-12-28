@@ -57,6 +57,15 @@ export function AuthProvider({ children }) {
       .finally(() => setLoading(false));
   }, []);
 
+  // Rights can change while a tab stays open (a new role, a page switched on): read them again whenever you come back to the tab.
+  useEffect(() => {
+    function reread() {
+      if (localStorage.getItem('scrm_token')) api.get('/api/auth/me', { silent: true }).then((r) => setUser((u) => u && r.user)).catch(() => {});
+    }
+    window.addEventListener('focus', reread);
+    return () => window.removeEventListener('focus', reread);
+  }, []);
+
   // Session killed server-side (any 401 while signed in) — drop auth immediately
   // so RequireAuth redirects to /login. No "Goodbye" curtain: this isn't a
   // deliberate sign-out, and the client's toast needs to stay readable.
