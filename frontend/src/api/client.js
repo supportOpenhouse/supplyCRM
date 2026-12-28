@@ -11,8 +11,27 @@ let expiresAt = Infinity;   // ms, from the token itself
 // Guards the expiry notice: parallel 401s must not stack toasts/redirects.
 let expiredFired = false;
 
+// A super admin's "view as" (backend/api/auth.py bearer_email): the person's email, for this tab only. Sent on every request;
+// the server answers as that person, read only. Signing out ends it.
+const VIEW_AS = 'scrm_view_as';
+export const viewingAs = () => sessionStorage.getItem(VIEW_AS) || '';
+// A tab opened from the Inventory links (Layout) carries it as ?view_as: a new tab doesn't get this tab's sessionStorage.
+const carried = new URLSearchParams(window.location.search).get('view_as');
+if (carried) sessionStorage.setItem(VIEW_AS, carried);
+export function setViewAs(email) {
+  if (email) sessionStorage.setItem(VIEW_AS, email); else sessionStorage.removeItem(VIEW_AS);
+  window.location.assign('/');   // start fresh as the new person: no cached answers, no page they can't open
+}
+function authHeaders(h = {}) {
+  if (token) h.Authorization = `Bearer ${token}`;
+  const v = viewingAs();
+  if (v) h['X-View-As'] = v;
+  return h;
+}
+
 export function setAuthToken(t) {
   token = t;
+  if (!t) sessionStorage.removeItem(VIEW_AS);
   expiresAt = t ? JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).exp * 1000 : Infinity;
   if (t) expiredFired = false;   // fresh session — re-arm the expiry notice
   // User changed (login/logout) — drop everything cached for the old identity.
@@ -40,8 +59,7 @@ function sessionExpired() {
 
 // `url` = the full address (BASE + path, after the instance's rewrite).
 async function request(method, url, body) {
-  const headers = { 'Content-Type': 'application/json' };
-  if (token) headers.Authorization = `Bearer ${token}`;
+  const headers = authHeaders({ 'Content-Type': 'application/json' });
   let res;
   try {
     res = await fetch(url, {
@@ -81,9 +99,7 @@ async function request(method, url, body) {
 // (CSV export) where the JSON wrapper doesn't apply. Needs the real backend.
 // raw = true: the Response itself (CP's CSV export reads its file name from the headers).
 async function download(url, raw = false) {
-  const headers = {};
-  if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(url, { method: 'GET', headers });
+  const res = await fetch(url, { method: 'GET', headers: authHeaders() });
   if (!res.ok) {
     if (res.status === 401 && token) sessionExpired();
     const text = await res.text();
@@ -211,7 +227,7 @@ export function createApi({ url = (p) => p, ttlFor = () => 0, veil = true, quiet
     // (no overlay, no toast). Like any write, it drops the GET cache once answered. Used by CP's uploads (../cp/cloudinary.js).
     openXhr: (xhr, method, p) => {
       xhr.open(method, at(p), true);
-      if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+      Object.entries(authHeaders()).forEach(([k, v]) => xhr.setRequestHeader(k, v));
       xhr.addEventListener('loadend', () => {
         if (xhr.status === 401 && token) sessionExpired();
         dropCache();

@@ -21,8 +21,6 @@ export default function UserEditModal({ user, users, managers, areas, onClose: r
   const [paste, setPaste] = useState(null);        // {picked, missed, clashes} while the paste popup is open
   const [takeOver, setTakeOver] = useState([]);    // clashing societies to remove from the other RMs on Save
   const [managerIds, setManagerIds] = useState(Array.isArray(user.manager_ids) ? user.manager_ids.map(Number) : []);
-  const [phone, setPhone] = useState(user.phone || '');
-  const [isActive, setIsActive] = useState(!!user.is_active);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
 
@@ -52,7 +50,7 @@ export default function UserEditModal({ user, users, managers, areas, onClose: r
   async function save() {
     setError(null); setSaving(true);
     try {
-      const body = { is_active: isActive, manager_ids: managerIds, phone: phone.trim() || null, cities, micro_market: microMarkets, society: societies };
+      const body = { manager_ids: managerIds, cities, micro_market: microMarkets, society: societies };
       if (taking.length) body.take_societies = taking;
       onSaved(await api.patch(`/api/users/${user.id}`, body));
     } catch (e) { setError(e.data?.error || e.message); } finally { setSaving(false); }
@@ -66,23 +64,11 @@ export default function UserEditModal({ user, users, managers, areas, onClose: r
 
         <div className="ue-row3">
           <div>
-            <label>Mobile number</label>
-            <input type="tel" className="role-select" value={phone} onChange={(e) => setPhone(e.target.value)}
-              placeholder="e.g. 98765 43210" inputMode="tel" />
-          </div>
-          <div>
             <label>Managers</label>
             <SearchableMultiSelect chips={false}
               options={managers.filter((m) => m.id !== user.id).map((m) => ({ value: m.id, label: m.name || m.email }))}
               value={managerIds} onChange={(v) => setManagerIds(v.map(Number))}
               placeholder="Select managers…" />
-          </div>
-          <div>
-            <label>Status</label>
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 500, height: 38 }}>
-              <input type="checkbox" style={{ width: 'auto' }} checked={isActive} onChange={(e) => setIsActive(e.target.checked)} />
-              <span>{isActive ? 'Active' : 'Inactive'}</span>
-            </label>
           </div>
         </div>
 

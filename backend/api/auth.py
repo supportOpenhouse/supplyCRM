@@ -50,13 +50,16 @@ def _user(person: dict) -> dict:
 
 
 def _public_user(user: dict) -> dict:
-    """What the frontend gets: g.user without the raw person, plus the pages they may open (access.can)
-    and, for someone who may only look, the text to show when they try an action (read_only)."""
+    """What the frontend gets: g.user without the raw person, plus the pages they may open, the level on each (access: read / full)
+    and the text to show when they try to change something on a page they may only read (read_only)."""
+    viewer = g.get("view_by")   # set by bearer_email while a super admin views as this person
     return {**{k: v for k, v in user.items() if k != "person"}, "pages": access.pages(user["person"]),
-            "read_only": config.MEMBERS_READ_ONLY if user["role"] != "admin" else ""}
+            "access": access.levels(user["person"]), "read_only": config.VIEWING_READ_ONLY if viewer else config.READ_ONLY_TEXT,
+            "super_admin": (viewer or user["email"]).lower() in config.SUPER_ADMINS, "viewing_as": bool(viewer),
+            "token_approver": access.approves_tokens(user["person"])}
 
 
-NO_ACCESS = "No Supply CRM access for this email. CP staff: ask an admin to add your email to the CP portal."
+NO_ACCESS = "No Supply CRM access for this email. Ask an admin to add you, or to switch you back on, on the Users page."
 
 
 @bp.post("/google")
@@ -104,8 +107,13 @@ def google_login():
     return jsonify({"token": _issue_jwt(user), "user": _public_user(user)})
 
 
+READS = ("GET", "HEAD", "OPTIONS")
+
+
 def bearer_email():
-    """(email, None) from the request's bearer token, or (None, the 401 answer). Also used by direct/api/auth.py."""
+    """(email, None) from the request's bearer token, or (None, the refusal). Also used by direct/api/auth.py and cp/auth.py.
+    "View as": a super admin (config.SUPER_ADMINS, still active) sending `X-View-As: <email>` is that person for this request,
+    read only: their email comes back, g.view_by = the super admin's, and anything but GET / HEAD / OPTIONS is refused (403)."""
     auth = request.headers.get("Authorization", "")
     if not auth.startswith("Bearer "):
         return None, (jsonify({"error": "missing bearer token"}), 401)
@@ -115,14 +123,23 @@ def bearer_email():
         return None, (jsonify({"error": "token expired"}), 401)
     except jwt.InvalidTokenError:
         return None, (jsonify({"error": "invalid token"}), 401)
-    return payload["email"], None  # tokens from before Dec 2026 have sub = Direct id, but all carry email
+    email = payload["email"]  # tokens from before Dec 2026 have sub = Direct id, but all carry email
+    viewed = request.headers.get("X-View-As", "").strip().lower()
+    if not viewed or viewed == email.lower():
+        return email, None
+    if email.lower() not in config.SUPER_ADMINS or not people.who(email):
+        return None, (jsonify({"error": "Only a super admin can view as someone else"}), 403)
+    if request.method not in READS:
+        return None, (jsonify({"error": config.VIEWING_READ_ONLY}), 403)
+    g.view_by = email.lower()
+    return viewed, None
 
 
 def require_auth(*allowed_roles: str):
     """Decorator: require a valid JWT and (optionally) one of allowed_roles ("admin" = people.is_admin, else "member").
 
     The person is read from the database on every request (people.who), so a deactivated or removed person is
-    refused at once. While config.MEMBERS_READ_ONLY is set, only admins get past a request that isn't a read.
+    refused at once. It says nothing about what they may open or change: every page's route uses require_page.
     On success, sets `g.user = {id, email, name, role, cities, person}`.
     """
     def deco(fn):
@@ -133,24 +150,27 @@ def require_auth(*allowed_roles: str):
                 return refused
             person = people.who(email)
             if not person:
+                if g.get("view_by"):   # the person viewed as, not the super admin's own session
+                    return jsonify({"error": f"{email} has no active account"}), 403
                 return jsonify({"error": "this account is no longer active"}), 401
             g.user = _user(person)
             if allowed_roles and g.user["role"] not in allowed_roles:
                 return jsonify({"error": "forbidden"}), 403
-            if config.MEMBERS_READ_ONLY and g.user["role"] != "admin" and request.method not in ("GET", "HEAD", "OPTIONS"):
-                return jsonify({"error": config.MEMBERS_READ_ONLY}), 403
             return fn(*args, **kwargs)
         return wrapper
     return deco
 
 
 def require_page(page: str):
-    """Decorator: a valid JWT (require_auth) and access.can(person, page), else 403."""
+    """Decorator: a valid JWT (require_auth) and the page's level (access.level): a read needs "read", anything else "full"."""
     def deco(fn):
         @wraps(fn)
         def check(*args, **kwargs):
-            if not access.can(g.user["person"], page):
+            level = access.level(g.user["person"], page)
+            if level is None:
                 return jsonify({"error": "You don't have access to this page"}), 403
+            if level != "full" and request.method not in READS:
+                return jsonify({"error": config.READ_ONLY_TEXT}), 403
             return fn(*args, **kwargs)
         return require_auth()(check)
     return deco
@@ -173,3 +193,12 @@ def dev_login():
 @require_auth()
 def me():
     return jsonify({"user": _public_user(g.user)})
+
+
+@bp.get("/people")
+@require_auth()
+def everyone():
+    """Everyone a super admin may view as (people.everyone). Also answers while they view as someone."""
+    if (g.get("view_by") or g.user["email"]).lower() not in config.SUPER_ADMINS:
+        return jsonify({"error": "forbidden"}), 403
+    return jsonify({"people": people.everyone()})

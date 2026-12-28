@@ -93,7 +93,7 @@ function Listings({ c, reload }) {
                       <td className="inv-td-num">{formatPrice(x.quoted_price)}</td>
                       <td className="inv-td-num">{psf(x.quoted_price / x.area_sqft)}</td>
                     </tr>
-                    {shown && <tr className="pc-open"><td colSpan={LISTING_COLS.length}><ReadOnly><ListingForm uid={c.uid} listing={x} locked={locked} onSaved={saved} /></ReadOnly></td></tr>}
+                    {shown && <tr className="pc-open"><td colSpan={LISTING_COLS.length}><ReadOnly page="price_checks"><ListingForm uid={c.uid} listing={x} locked={locked} onSaved={saved} /></ReadOnly></td></tr>}
                   </Fragment>
                 );
               })}
@@ -102,7 +102,7 @@ function Listings({ c, reload }) {
         </div>
       )}
       {open === 'new' && <div className="card-block pc-new"><ListingForm uid={c.uid} onSaved={saved} onCancel={() => setOpen(null)} /></div>}
-      {!locked && c.assigned_to && open !== 'new' && <ReadOnly><button type="button" className="btn-soft pc-add" onClick={() => setOpen('new')}>Add listing</button></ReadOnly>}
+      {!locked && c.assigned_to && open !== 'new' && <ReadOnly page="price_checks"><button type="button" className="btn-soft pc-add" onClick={() => setOpen('new')}>Add listing</button></ReadOnly>}
     </>
   );
 }
@@ -157,7 +157,7 @@ function Check({ uid, onClose: rawClose, onChange }) {
             <Listings c={c} reload={refresh} />
             {c.submitted_at
               ? <div className="pc-band"><span className="pc-total">Submitted {formatDateShort(c.submitted_at)}, checked by {c.poc || '—'}{c.area ? <> · total <strong>{formatPrice(c.psf_low * c.area)} – {formatPrice(c.psf_high * c.area)}</strong></> : null}{c.reason && <><br />Closed with {c.brokers} of {c.needed}: {c.reason}</>}</span></div>
-              : <ReadOnly><Band c={c} done={refresh} assign={assign} /></ReadOnly>}
+              : <ReadOnly page="price_checks"><Band c={c} done={refresh} assign={assign} /></ReadOnly>}
           </>
         )}
       </div>

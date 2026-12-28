@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from 'react';
-import { api, setAuthToken } from '../api/client.js';
+import { api, setAuthToken, setViewAs, viewingAs } from '../api/client.js';
 import DottedSurface from '../components/DottedSurface.jsx';
 import { isFestive } from '../utils/festive.js';
 
@@ -48,6 +48,7 @@ export function AuthProvider({ children }) {
       .catch((e) => {
         // Only a refused token (401) ends the session. A 5xx or a network failure (one database down, a deploy)
         // keeps it, so the next load signs in with it again; until then RequireAuth shows the error.
+        if (e.status === 403 && viewingAs()) { setViewAs(''); return; }   // that person is gone, or you are no longer a super admin
         if (e.status !== 401) { setError(e.message); return; }
         localStorage.removeItem('scrm_token');
         setAuthToken(null);
@@ -126,6 +127,10 @@ export function useAuth() {
   return ctx;
 }
 
-// The pages a person may open come from the server (`user.pages`, backend/services/access.py). Keys use '_' ('price_checks').
-// Our admins may open every page but CP's: cp_ pages need a CP staff row (the server gives no admin bypass there either).
-export const canOpen = (user, page) => (user.role === 'admin' && !page.startsWith('cp_')) || user.pages.includes(page);
+// What a person may open (`user.pages`) and change (`user.access`: page → 'read' | 'full') comes from the server, admins included
+// (backend/services/access.py). Keys use '_' ('price_checks').
+export const canOpen = (user, page) => user.pages.includes(page);
+// Why they may not change anything on the page: the text to show, '' = they may. The level that counts is the page the action's API
+// belongs to (require_page), not the page it is shown on: a flat's edits are 'units' wherever its popup opens.
+// `?.`: between this frontend's deploy and the backend's there is no `access` yet, and read_only then says it all, as before.
+export const lookOnly = (user, page) => (user.viewing_as || user.access?.[page] !== 'full' ? user.read_only : '');

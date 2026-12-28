@@ -16,7 +16,7 @@ index e0b1f18..aa270dd 100644
  logging.basicConfig(level=getattr(logging, config.LOG_LEVEL, logging.INFO))
  
 +# Swap day: with EDITS_MOVED=1 every write is refused, except these: sign-in, the addresses other services call
-+# (those are re-pointed to Supply CRM by changing the caller), and what did not move: tickets, the dialer, Live Calls.
++# (those are re-pointed to Supply CRM by changing the caller), and what did not move: tickets, the dialer, Live Calls, Users.
 +_STILL_OPEN = frozenset({
 +    "/api/auth/google",
 +    "/api/bonvoice/webhook",
@@ -25,7 +25,7 @@ index e0b1f18..aa270dd 100644
 +    "/api/sync/oh-pricing",
 +    "/api/visits/forms-webhook",
 +})
-+_NOT_MOVED = ("/api/tickets/", "/api/dialer/", "/api/live-calls/")
++_NOT_MOVED = ("/api/tickets/", "/api/dialer/", "/api/live-calls/", "/api/users")
 +
 +
 +def _edits_moved():

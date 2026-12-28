@@ -7,6 +7,7 @@ Every event is a Forms record's own date, so a month never changes because a dea
   value    guaranteed sale price of the tokens requested
 The person is the deal owner on the Forms record. Managers and admins (by their role in either portal) are not listed as
 people, but their deals stay in the totals and places. There are no targets: none are stored in any portal.
+Only an admin gets everyone's numbers; anyone else their own and their team's (report's `names`).
 """
 from __future__ import annotations
 
@@ -95,8 +96,11 @@ def people(units: list[dict], rows: list[dict], now_span, then_span, today: date
              "open": count[n], "overdue": overdue[n]} for n in by.keys() | count.keys() if n != "Unallocated" and n not in skip]
 
 
-def report(units: list[dict], month: date, today: date, by_city: bool, skip: set[str]) -> dict:
+def report(units: list[dict], month: date, today: date, by_city: bool, skip: set[str], names: set[str] | None = None) -> dict:
+    """skip = names not listed as people. names = only these POCs' records and open flats count, everywhere; None = everyone's."""
     rows, (now, then) = deals(units), spans(month, today)
+    if names is not None:
+        rows, units = [r for r in rows if r["owner"] in names], [u for u in units if u["owner"] in names]
     total = compare(rows, now, then, lambda r: "Total") or [{"name": "Total", **{m: [0, 0] for m in EMPTY}}]
     return {"from": now[0], "to": now[1], "before_from": then[0], "before_to": then[1], "total": total[0], "lag": [lag(rows, now), lag(rows, then)],
             "places": compare(rows, now, then, lambda r: r["city"] if by_city else r["micro_market"]), "people": people(units, rows, now, then, today, skip)}

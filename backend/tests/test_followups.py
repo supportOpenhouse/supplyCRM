@@ -14,7 +14,6 @@ from backend.tests.test_units import rec
 from backend.tests.throwaway import one, seed
 
 throwaway.use()
-config.MEMBERS_READ_ONLY = ""    # the rules under the view-only switch (that one: test_access)
 app = create_app()
 client = app.test_client()
 
@@ -25,10 +24,10 @@ def H(email):
 
 def setup():
     throwaway.use(); throwaway.reset()
-    for e, n, role in (("asha@openhouse.in", "Asha K", "commenter"), ("lead@openhouse.in", "Lead L", "manager"), ("view@openhouse.in", "View V", "viewer")):
-        seed_forms_user(e, name=n)
-        seed("props", "dashboard_users", email=e, name=n, role=role)
-    seed_direct_user("admin@openhouse.in", role="admin")
+    seed_forms_user("asha@openhouse.in", name="Asha K", supplycrm_access={"tracker": "full"})
+    seed_forms_user("lead@openhouse.in", name="Lead L", is_manager=True, supplycrm_access={"tracker": "full"})
+    seed_forms_user("view@openhouse.in", name="View V", supplycrm_access={"tracker": "read"})
+    seed_forms_user("admin@openhouse.in", name="Boss B", is_admin=True)
     for uid, owner in (("F1", "Asha K"), ("F2", "Someone Else"), ("F3", "Asha K"), ("LEGACY-1", "Asha K")):
         seed("props", "properties", uid=uid, assigned_by=owner, city="Gurgaon")
     mk = lambda uid, owner, tower, legacy=False: flat_with(rec("F", uid, "Negotiation", tower=tower, owner=owner, field_exec=None, legacy=legacy))
@@ -101,7 +100,7 @@ def test_validation_and_rights():
         assert client.put("/api/followups/F1", json={"date": bad}, headers=H("asha@openhouse.in")).status_code == 400, bad
     assert client.put("/api/followups/F1", json={}, headers=H("asha@openhouse.in")).status_code == 400
     r = put("view@openhouse.in", "F1", "2026-12-30")
-    assert r.status_code == 403 and r.get_json()["error"] == "Viewers cannot make edits"
+    assert r.status_code == 403 and r.get_json()["error"] == config.READ_ONLY_TEXT
     assert put("asha@openhouse.in", "F2", "2026-12-30").status_code == 403    # outside scope
     assert put("asha@openhouse.in", "NOPE", "2026-12-30").status_code == 404
     assert dates("F2") is None or dates("F2") == []

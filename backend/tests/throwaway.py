@@ -12,6 +12,7 @@ snapshot() -> every table of the three databases as (row count, hash of all rows
 bearer(email) -> the Authorization header of a signed-in email; no_http() makes every outside HTTP call fail the test.
 db is "direct" | "props" | "cp". Run the self-check: python -m backend.tests.throwaway
 """
+import os
 import sys
 import urllib.request
 from urllib.parse import urlparse
@@ -23,7 +24,8 @@ from psycopg2.extras import Json, RealDictCursor
 
 from backend import config, db
 
-LOCAL = {k: f"postgresql://postgres@localhost:5433/scrm_{k}" for k in ("direct", "props", "cp")}
+# THROWAWAY_SHARD=_1 uses scrm_direct_1 / scrm_props_1 / scrm_cp_1: test runs side by side, or beside staging, which shows scrm_*
+LOCAL = {k: f"postgresql://postgres@localhost:5433/scrm_{k}{os.environ.get('THROWAWAY_SHARD', '')}" for k in ("direct", "props", "cp")}
 _ORIGINAL = {n: getattr(db, n) for n in ("get_conn", "get_props_conn", "get_props_write_conn", "get_cp_conn", "get_cp_write_conn", "get_cp_app_conn",
                                          "get_meetings_conn", "get_tmd_conn")}
 _urls = dict(LOCAL)

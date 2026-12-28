@@ -31,7 +31,7 @@ function Screens() {
         <>
           {seg === 'leads' && <CpScanButton />}
           {(seg === 'qualified-leads' || seg === 'follow-ups') && <AddInventoryButton defaultStage="follow_up" />}
-          {seg === 'users' && isAdmin && <ReassignLeadsButton />}
+          {seg === 'lead-areas' && isAdmin && <ReassignLeadsButton />}
         </>,
         slots.actions,
       )}

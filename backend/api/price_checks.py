@@ -1,7 +1,7 @@
 """Price checks: the list, one check with its portal listings, and the actions on it. Rules: services/price_checks.py.
 
-Used by Supply CRM admins, who may do everything, and by the Supply Closure Tracker, which draws its own screens: its server
-signs a ticket for the person on every request (X-Supply-Ticket), and services/price_checks.access says what they may do.
+Used by people signed in here (page price_checks) and by the Supply Closure Tracker, which draws its own screens: its server signs a
+ticket for the person on every request (X-Supply-Ticket). What each may do with a check: _access.
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 from flask import Blueprint, g, jsonify, request
 
 from .. import config
-from ..services import price_checks as svc
+from ..services import access, price_checks as svc
 from ..services.units import phone10
 from .auth import require_page
 from .units import PAGE_SIZE, _data
@@ -66,10 +66,13 @@ def person(fn):
 
 
 def _access():
-    """check -> what the signed-in person may do with it."""
+    """check -> what the signed-in person may do with it. A top manager signed in here is a manager like any other (their team's checks
+    and those nobody has yet); through a Tracker ticket they have all of them, as in the Tracker."""
     if g.user["role"] == "admin":
         return lambda c: {"view": True, "work": True, "manage": True}
     who = svc.person(g.user["email"])
+    if g.user["role"] != TRACKER:
+        who = {**who, "boss": False, "manager": access.is_manager(g.user["person"])}
     return lambda c: svc.access(who, c, g.user["opened"])
 
 

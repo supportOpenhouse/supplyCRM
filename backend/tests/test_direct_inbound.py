@@ -6,21 +6,25 @@ from unittest.mock import patch
 
 import requests
 
-from backend import config
 from backend.app import create_app
 from backend.direct import config as direct_config
 from backend.tests import throwaway
-from backend.tests.test_people import seed_direct_user
+from backend.tests.test_people import seed_direct_user, seed_forms_user
 from backend.tests.throwaway import bearer, one, seed
 
 throwaway.use()
 throwaway.no_http()
-config.DIRECT_ADMINS_ONLY = False    # Direct's own roles, under the admins-only switch (that one: test_direct_auth)
 app = create_app()
 client = app.test_client()
 
 ADMIN, RM = "ad@openhouse.in", "a@openhouse.in"
 CALL = {"callID": "c1", "Leg": "A", "callType": "1", "SourceNumber": "9000000001", "callBackParams": {"lead_id": "OHLND0001"}}
+
+
+def sign_up(email, **row):
+    """A Direct user with Direct Inventory = Full on the Users page: Direct's own rules decide what they may do."""
+    seed_direct_user(email, **row)
+    seed_forms_user(email, supplycrm_access={"direct": "full"})
 
 
 def calls() -> int:
@@ -68,7 +72,7 @@ def test_ingest_off_without_token():
 def test_convert_is_live():
     """A person's action: not behind the AI-push job's switch."""
     throwaway.reset()
-    seed_direct_user(ADMIN, role="admin", name="Ad")
+    sign_up(ADMIN, role="admin", name="Ad")
     seed("direct", "oh_id_counter", city_code="N", counter=0, suffix="")
     seed("direct", "ai_calls", call_id="x1", phone="+919810043058", city="Noida", society="Palm Grove", raw={})
     with patch.dict(os.environ):
@@ -131,7 +135,7 @@ def _bonvoice(body):
 
 def test_click_to_call_uses_patched_http():
     throwaway.reset()
-    seed_direct_user(RM, role="rm", name="A", phone="+91 90000 00001")
+    sign_up(RM, role="rm", name="A", phone="+91 90000 00001")
     seed("direct", "inventory", oh_id="OHLND0001", city="Noida", society="Palm Grove", seller_phone="9000000002",
          listing_link="https://x/1")
     with _bonvoice({"responseType": "Success"}) as sent:
@@ -147,7 +151,7 @@ def test_click_to_call_uses_patched_http():
 def test_call_pull_switched():
     """"Sync from Bonvoice" is the supply-sync job's pull: off until JOB_DIRECT_SUPPLY_SYNC=1."""
     throwaway.reset()
-    seed_direct_user(ADMIN, role="admin", name="Ad")
+    sign_up(ADMIN, role="admin", name="Ad")
     post = lambda: client.post("/api/direct/bonvoice/calls/sync?from=2026-12-01&to=2026-12-02", headers=bearer(ADMIN))
     with _bonvoice({"data": [{"callID": "p1", "Customer": "9000000002", "Agent": "8000000000", "Status": "ANSWERED"}]}) as sent, \
             patch.dict(os.environ):

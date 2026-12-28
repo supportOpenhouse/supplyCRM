@@ -14,17 +14,17 @@ from unittest.mock import patch
 
 import requests
 
-from backend import config, cp
+from backend import cp
 from backend.app import create_app
 from backend.cp.auth import generate_token
 from backend.cp.config import Config
 from backend.cp.routes import auth_routes, submissions
 from backend.tests import throwaway
+from backend.tests.cp_conftest import full
 from backend.tests.test_people import seed_rm
 from backend.tests.throwaway import bearer, one, rows, seed, snapshot
 
 throwaway.use()
-config.MEMBERS_READ_ONLY = ""    # CP's own rules under the view-only switch (that one: test_cp_auth)
 throwaway.no_http()
 smtplib.SMTP = smtplib.SMTP_SSL = throwaway._refuse_http  # CP's alert mails go by Gmail SMTP: never in a test
 app = create_app()
@@ -70,6 +70,7 @@ def graph():
     g["sub"] = seed("cp", "submissions", cp_id=g["cp"]["id"], society_name="Palm Grove", status="Submitted", public_id="OHLNC0001",
                     city="Noida", unit_less=True, videos=throwaway.Json([{"public_id": "v1", "url": "u"}]))
     seed("props", "master_societies", society_name="Lake View", city="Noida", locality="Sector 50")
+    full("mgr@openhouse.in", "admin@openhouse.in", "viewer@openhouse.in", "rm@openhouse.in")
     return g
 
 

@@ -1,5 +1,6 @@
-"""Self-check for the CP package (Phase 3, Task 1): its sign-in adapter, the partner switch, its db and config shims, the
-CP page's access, CP's origin guard and the /api/cp/ JSON (throwaway DB). Run: python -m backend.tests.test_cp_auth"""
+"""Self-check for the CP package (Phase 3, Task 1): its sign-in adapter (the person's level on CP Inventory: hidden / read /
+full, and who a Supply CRM admin is there, with and without a CP row), the partner switch, its db and config shims, the CP
+page's access, CP's origin guard and the /api/cp/ JSON (throwaway DB). Run: python -m backend.tests.test_cp_auth"""
 import json
 import time
 from datetime import date, datetime, timezone
@@ -11,20 +12,21 @@ import jwt
 from flask import Flask, g, jsonify
 from flask.json.provider import DefaultJSONProvider
 
-from backend import config
 from backend.app import create_app
 from backend.cp import auth as cp_auth
 from backend.cp import db as cp_db
 from backend.cp.config import Config
 from backend.services import access, people
 from backend.tests import throwaway
+from backend.tests.cp_conftest import full
 from backend.tests.test_people import seed_cp_admin, seed_direct_user, seed_forms_user, seed_rm
 from backend.tests.throwaway import bearer, one, seed
 
 throwaway.use()
 throwaway.no_http()
-config.MEMBERS_READ_ONLY = ""    # CP's own rules under the view-only switch (that one: test_members_may_only_look)
-READ_ONLY = "READ ONLY FOR YOU AS OF NOW"
+NO_ACCESS = (403, {"error": "No CP Inventory access"})
+READ_ONLY = (403, {"error": "READ ONLY FOR YOU AS OF NOW"})
+NO_ROW = (403, {"error": "To make changes here, your email needs a row in CP Inventory"})
 app = create_app()
 
 
@@ -88,6 +90,11 @@ def user_of(email, path="/api/cp/test-staff"):
     return r.status_code, r.get_json()
 
 
+def call(method, path, email, body=None):
+    r = client.open("/api/cp/" + path, method=method, headers=bearer(email), json=body)
+    return r.status_code, r.get_json()
+
+
 def staff_user(email):
     code, body = user_of(email)
     assert code == 200, (email, code, body)
@@ -126,11 +133,12 @@ def test_staff_payload_shapes():
         assert access.can(p, "cp_submissions") and "cp_submissions" in access.pages(p), email
     # the row is read on every request: deactivated in CP = out at once
     one("cp", "UPDATE rms SET is_active = FALSE WHERE id = %s RETURNING id", (rm["id"],))
-    assert user_of("rm@openhouse.in") == (403, {"error": "No CP Inventory access"})
+    assert user_of("rm@openhouse.in") == NO_ACCESS
 
 
 def test_viewer_is_read_only():
     throwaway.reset()
+    full("viewer@openhouse.in", "rm@openhouse.in")
     seed_rm("viewer@openhouse.in", name="View", phone="9000000003", is_viewer=True, city="Gurgaon")
     seed_rm("rm@openhouse.in", phone="9000000002")
     r = client.post("/api/cp/test-acting", headers=bearer("viewer@openhouse.in"))
@@ -142,71 +150,135 @@ def test_no_cp_row_refused():
     throwaway.reset()
     seed_direct_user("drm@openhouse.in", role="rm")
     seed_forms_user("poc@openhouse.in", name="Asha K")
-    seed_direct_user("boss@openhouse.in", role="admin")  # our admin: no bypass for CP
+    seed_direct_user("dadmin@openhouse.in", role="admin")   # a Direct admin is no Supply CRM admin
+    full("given@openhouse.in")                                # the setting alone opens nothing
     seed_rm("off@openhouse.in", phone="9000000006", is_active=False)
     seed_cp_admin(phone="9000000007", email="nullcp@openhouse.in", active=None)  # CP's login: channel_partners.is_active = TRUE
     seed_cp_admin(phone="9000000008", email="partner@openhouse.in", role="cp")  # a partner is not staff
-    for email in ("drm@openhouse.in", "poc@openhouse.in", "boss@openhouse.in", "off@openhouse.in", "nullcp@openhouse.in", "partner@openhouse.in"):
-        for path in ("/api/cp/test-staff", "/api/cp/test-any"):
-            assert user_of(email, path) == (403, {"error": "No CP Inventory access"}), (email, path, user_of(email, path))
+    seed_rm("gone@openhouse.in", phone="9000000009")          # an active CP row, but turned off in Forms
+    seed_forms_user("gone@openhouse.in", active=False, supplycrm_access={"cp": "full"})
+    for who in ("drm", "poc", "dadmin", "given", "off", "nullcp", "partner", "gone"):
+        email = f"{who}@openhouse.in"
+        for path in ("test-staff", "test-any"):
+            assert call("GET", path, email) == NO_ACCESS, (who, path, call("GET", path, email))
+        assert call("PUT", "presets", email, PRESETS) == NO_ACCESS, who
         p = people.who(email)
         assert p is None or (access.can(p, "cp_submissions") is False and "cp_submissions" not in access.pages(p)), email
-    assert people.is_admin(people.who("boss@openhouse.in")) and people.cp_user("nullcp@openhouse.in") is None
-    # with a CP row our admin is in, with CP's role for that row
-    seed_rm("boss@openhouse.in", phone="9000000009")
-    assert user_of("boss@openhouse.in")[1]["user"]["role"] == "rm" and access.can(people.who("boss@openhouse.in"), "cp_submissions")
+    assert people.cp_user("nullcp@openhouse.in") is None
     # no credentials: CP's answer
     r = client.get("/api/cp/test-staff")
     assert r.status_code == 401 and r.get_json() == {"error": "Missing authentication credentials"}, r.get_json()
     # our token, expired or forged: refused
-    bad = jwt.encode({"sub": "boss@openhouse.in", "email": "boss@openhouse.in", "exp": 1}, "not-our-secret", algorithm="HS256")
+    bad = jwt.encode({"sub": "dadmin@openhouse.in", "email": "dadmin@openhouse.in", "exp": 1}, "not-our-secret", algorithm="HS256")
     r = client.get("/api/cp/test-staff", headers={"Authorization": "Bearer " + bad})
     assert r.status_code == 401 and r.get_json() == {"error": "Invalid token"}, r.get_json()
 
 
-# ── the view-only switch (config.MEMBERS_READ_ONLY) covers our sign-in's CP writes ──
+# ── the person's level on CP Inventory (services/access.granted) covers our sign-in ──
 
-def test_members_may_only_look():
-    """While MEMBERS_READ_ONLY is set, a member with a CP staff row (CP rm, manager, viewer or CP admin: none is a Direct admin)
-    gets its text on every write and still reads; a Supply CRM admin (a Direct admin) with a CP staff row writes; "" = off.
-    CP-signed tokens (partners, behind CP_PARTNER_API) and the relay are CP's own and not under it. (Task 6 fix round 1)"""
+PRESETS = {"presets": [None, None, None]}
+
+
+def test_levels():
+    """Hidden = 403 on everything; read (also the default for a CP row nobody has set) = GET only; full = writes too, and then CP's own
+    role rules decide. CP-signed tokens (partners, behind CP_PARTNER_API) are CP's own and not under it."""
     throwaway.reset()
-    seed_rm("rm@openhouse.in", phone="9000000002")
-    seed_rm("mgr@openhouse.in", name="Mgr", phone="9000000001", is_manager=True)
-    seed_rm("viewer@openhouse.in", name="View", phone="9000000003", is_viewer=True)
-    seed_cp_admin(phone="9000000004", email="cpadmin@openhouse.in")
-    seed_direct_user("cpadmin@openhouse.in", role="rm")                      # a Direct rm too: still a member
-    seed_rm("boss@openhouse.in", name="Boss", phone="9000000009")
-    seed_direct_user("boss@openhouse.in", role="admin")                      # a Direct admin = a Supply CRM admin
+    staff = {"rm": {}, "mgr": {"is_manager": True}, "viewer": {"is_viewer": True}}
+    for n, (role, flags) in enumerate(staff.items()):
+        for m, level in enumerate(("unset", "hidden", "read", "full")):
+            email = f"{role}.{level}@openhouse.in"
+            seed_rm(email, name=email, phone=f"90000000{n}{m}", **flags)
+            if level != "unset":
+                seed_forms_user(email, supplycrm_access={} if level == "hidden" else {"cp": level})
+    seed_cp_admin(phone="9000000099", email="cpadmin@openhouse.in")          # a CP admin is a member here
+    writes = [("PUT", "presets", PRESETS), ("POST", "test-acting", None), ("POST", "test-any-write", None), ("DELETE", "admin/submissions/1", None)]
+    for role in staff:
+        for method, path, body in [("GET", "presets", None), ("GET", "test-any", None), *writes]:
+            assert call(method, path, f"{role}.hidden@openhouse.in", body) == NO_ACCESS, (role, method, path)
+    for email in [f"{role}.{level}@openhouse.in" for role in staff for level in ("unset", "read")] + ["cpadmin@openhouse.in"]:
+        for method, path, body in writes:
+            assert call(method, path, email, body) == READ_ONLY, (email, method, path)
+        assert call("GET", "presets", email)[1]["presets"] == [None, None, None] and call("GET", "test-staff", email)[0] == 200, email
+    for role in staff:
+        email = f"{role}.full@openhouse.in"
+        assert call("PUT", "presets", email, PRESETS)[1]["presets"] == [None, None, None] and call("POST", "test-any-write", email)[0] == 200, role
+        want = (403, {"error": "Viewers have read-only access"}) if role == "viewer" else (200, {"ok": True})
+        assert call("POST", "test-acting", email) == want, role
+        assert call("DELETE", "admin/submissions/1", email) == (403, {"error": "Admin only"}), role       # CP's own rule
+    # a partner's CP-signed token (switch on) is CP's, not ours: its writes are judged by CP's own rules
     cp = seed("cp", "channel_partners", cp_code="CP0001", name="Partner", phone="9800000001", role="cp", city="Noida")
-    members = ("rm@openhouse.in", "mgr@openhouse.in", "viewer@openhouse.in", "cpadmin@openhouse.in")
-    assert people.is_admin(people.who("boss@openhouse.in")) and not any(people.is_admin(people.who(e)) for e in members)
-    presets = {"presets": [None, None, None]}
-    with patch.object(config, "MEMBERS_READ_ONLY", READ_ONLY):
-        for email in members:
-            for method, path, body in (("put", "/api/cp/presets", presets), ("post", "/api/cp/test-acting", None),
-                                       ("post", "/api/cp/test-any-write", None), ("delete", "/api/cp/admin/submissions/1", None)):
-                r = getattr(client, method)(path, headers=bearer(email), json=body)
-                assert (r.status_code, r.get_json()) == (403, {"error": READ_ONLY}), (email, method, path, r.status_code, r.get_json())
-            r = client.get("/api/cp/presets", headers=bearer(email))
-            assert r.status_code == 200 and r.get_json()["presets"] == [None, None, None], (email, r.get_json())
-            assert client.get("/api/cp/test-staff", headers=bearer(email)).status_code == 200
-        r = client.put("/api/cp/presets", headers=bearer("boss@openhouse.in"), json=presets)
-        assert r.status_code == 200 and r.get_json()["presets"] == [None, None, None], r.get_json()
-        assert client.post("/api/cp/test-acting", headers=bearer("boss@openhouse.in")).status_code == 200
-        # no CP staff row: CP's answer first, as before
-        seed_direct_user("drm@openhouse.in", role="rm")
-        assert user_of("drm@openhouse.in", "/api/cp/test-any") == (403, {"error": "No CP Inventory access"})
-        # a partner's CP-signed token (switch on) is CP's, not ours: its writes are judged by CP's own rules
-        with patch.object(Config, "CP_PARTNER_API", True):
-            r = send("/api/cp/test-any-write", {"Authorization": "Bearer " + cp_auth.generate_token(cp)}, method="post")
-            assert (r.status_code, r.get_json()) == (200, {"ok": True}), r.get_json()
-    with patch.object(config, "MEMBERS_READ_ONLY", ""):
-        for email in members[:2]:
-            r = client.put("/api/cp/presets", headers=bearer(email), json=presets)
-            assert r.status_code == 200, (email, r.get_json())
-        r = client.post("/api/cp/test-acting", headers=bearer("viewer@openhouse.in"))
-        assert r.get_json() == {"error": "Viewers have read-only access"}  # CP's own viewer rule again
+    with patch.object(Config, "CP_PARTNER_API", True):
+        r = send("/api/cp/test-any-write", {"Authorization": "Bearer " + cp_auth.generate_token(cp)}, method="post")
+        assert (r.status_code, r.get_json()) == (200, {"ok": True}), r.get_json()
+
+
+# ── a Supply CRM admin (Forms) is an admin in CP, whatever their CP row ──
+
+def cards():
+    """An RM's partner with one card at Visit Completed. Returns the card's id."""
+    rm = seed_rm("rm@openhouse.in", name="Rm", phone="9000000002", city="Noida")
+    cp = seed("cp", "channel_partners", cp_code="CP0001", name="Partner", phone="9800000001", role="cp", city="Noida", rm_id=rm["id"])
+    return seed("cp", "submissions", cp_id=cp["id"], society_name="Palm Grove", city="Noida", status="Visit Completed", public_id="OHLNC0001")["id"]
+
+
+def test_admin_with_an_rm_row():
+    """role admin, unscoped, under the row's rm_id: their events and presets are that RM's. /me says admin too, so the screen agrees."""
+    throwaway.reset()
+    sid = cards()
+    for n, (who, flags) in enumerate((("rmboss", {}), ("viewboss", {"is_viewer": True}))):
+        email = f"{who}@openhouse.in"
+        row = seed_rm(email, name=f"In CP {n}", phone=f"900000001{n}", city="Gurgaon", **flags)
+        seed_forms_user(email, name=who, is_admin=True, supplycrm_access={})      # a stored map never limits an admin
+        u = staff_user(email)
+        assert {k: u[k] for k in ("rm_id", "cp_id", "cp_code", "phone", "role", "is_admin", "city")} == {
+            "rm_id": row["id"], "cp_id": None, "cp_code": f"RM{row['id']:04d}", "phone": row["phone"], "role": "admin", "is_admin": True, "city": None}, u
+        assert call("GET", "me", email) == (200, {"user": {"id": email, "cp_code": f"RM{row['id']:04d}", "name": who, "phone": row["phone"], "company": "Openhouse",
+                                                             "city": None, "isAdmin": True, "role": "admin", "microMarkets": []}})
+        assert call("GET", "admin/submissions", email)[1]["counts"]["Total"] == 1                # another RM's card, in another city
+        one("cp", "UPDATE submissions SET status = 'Visit Completed' WHERE id = %s RETURNING id", (sid,))
+        code, body = call("POST", f"admin/submissions/{sid}/counter-offer", email, {"price_lakhs": 95})     # CP reads g.user["cp_id"] here: None, not missing
+        assert code == 200, body
+        ev = one("cp", "SELECT actor_rm_id, actor_cp_id FROM submission_events WHERE submission_id = %s AND kind = 'counter_offer' ORDER BY id DESC LIMIT 1", (sid,))
+        assert ev == {"actor_rm_id": row["id"], "actor_cp_id": None}, ev
+        doc = {"presets": [{"name": who, "filters": {}}, None, None], "sequence": [1, 2, 3], "priority": None}
+        assert call("PUT", "presets", email, doc) == call("GET", "presets", email) == (200, doc)
+        assert one("cp", "SELECT preset1->>'name' AS n FROM user_filter_presets WHERE owner_rm_id = %s", (row["id"],)) == {"n": who}
+        assert access.level(people.who(email), "cp_submissions") == "full"
+
+
+def test_admin_with_an_admin_row():
+    """CP's admin session as today: the channel_partners row's id."""
+    throwaway.reset()
+    sid = cards()
+    row = seed("cp", "channel_partners", cp_code="ADMIN", name="Admin", phone="9000000004", email="boss@openhouse.in", role="admin", is_admin=True, city="Noida")
+    seed_forms_user("boss@openhouse.in", name="Boss", is_super=True)
+    assert staff_user("boss@openhouse.in") == {"cp_id": row["id"], "cp_code": "ADMIN", "phone": "9000000004", "is_admin": True, "role": "admin", "city": "Noida"}
+    assert call("GET", "me", "boss@openhouse.in")[1]["user"]["name"] == "Admin"                    # CP's own /me
+    assert call("POST", f"admin/submissions/{sid}/comment", "boss@openhouse.in", {"text": "hi"})[0] in (200, 201)
+    assert one("cp", "SELECT actor_cp_id FROM submission_events WHERE kind = 'comment'") == {"actor_cp_id": row["id"]}
+    assert access.level(people.who("boss@openhouse.in"), "cp_submissions") == "full"
+
+
+def test_admin_without_a_row():
+    """No active row there: an admin with no id, who sees what an admin sees and may only look. The same answer as access.level."""
+    throwaway.reset()
+    sid = cards()
+    for who in ("new", "off"):
+        seed_forms_user(f"{who}@openhouse.in", name=who, is_admin=True)
+    seed_rm("off@openhouse.in", phone="9000000005", is_active=False)
+    before = throwaway.snapshot()
+    for who in ("new", "off"):
+        email = f"{who}@openhouse.in"
+        assert staff_user(email) == {"cp_id": None, "cp_code": None, "phone": None, "is_admin": True, "role": "admin", "city": None, "name": who}
+        assert call("GET", "me", email.upper()) == (200, {"user": {"id": email, "cp_code": None, "name": who, "phone": None, "company": "Openhouse", "city": None,
+                                                                    "isAdmin": True, "role": "admin", "microMarkets": []}})
+        assert call("GET", "presets", email) == (200, {"presets": [None, None, None], "sequence": [1, 2, 3], "priority": None})
+        assert call("GET", "admin/submissions", email)[1]["counts"]["Total"] == 1
+        for method, path, body in (("PUT", "presets", PRESETS), ("POST", f"admin/submissions/{sid}/status", {"status": "Rejected"}), ("POST", "test-any-write", None),
+                                   ("DELETE", f"admin/submissions/{sid}", None)):
+            assert call(method, path, email, body) == NO_ROW, (who, method, path)
+        assert access.level(people.who(email), "cp_submissions") == "read", who
+    assert throwaway.snapshot() == before
 
 
 # ── CP-signed tokens (partner and "view as CP" sessions) need the switch ──
@@ -276,6 +348,7 @@ def test_relay_as_partner_needs_switch():
 def test_origin_guard():
     throwaway.reset()
     seed_rm("rm@openhouse.in", phone="9000000002")
+    full("rm@openhouse.in")
     staff, evil = bearer("rm@openhouse.in"), {"Origin": "https://evil.example"}
     for h in (evil, {}, {"Referer": "https://evil.example/x"}):
         r = send("/api/cp/test-acting", {**h, **staff}, cookie="x", method="post")
@@ -311,16 +384,16 @@ def test_db_shim():
             put(conn)
 
     cp_db.init_pools()  # a no-op: ours are made on first use
-    assert where(cp_db.get_app_conn, cp_db.put_app_conn) == {"d": "scrm_cp", "ro": "off"}
-    assert where(cp_db.get_props_conn, cp_db.put_props_conn) == {"d": "scrm_props", "ro": "on"}
-    assert where(cp_db.get_inv_conn, cp_db.put_inv_conn) == {"d": "scrm_direct", "ro": "off"}  # /sync/collated-data writes inventory
+    assert where(cp_db.get_app_conn, cp_db.put_app_conn) == {"d": throwaway.LOCAL["cp"].rsplit("/", 1)[1], "ro": "off"}
+    assert where(cp_db.get_props_conn, cp_db.put_props_conn) == {"d": throwaway.LOCAL["props"].rsplit("/", 1)[1], "ro": "on"}
+    assert where(cp_db.get_inv_conn, cp_db.put_inv_conn) == {"d": throwaway.LOCAL["direct"].rsplit("/", 1)[1], "ro": "off"}  # /sync/collated-data writes inventory
     assert cp_db.properties_configured() and cp_db.inventory_configured()
     assert cp_db.health_check() == {"app": "ok", "properties": "ok", "inventory": "ok"}
     # the real getters (here on the local DB): CP's app pool is read/write, the shared CP pool stays read-only
     real = throwaway._ORIGINAL
-    assert where(real["get_cp_app_conn"], lambda c: c.close()) == {"d": "scrm_cp", "ro": "off"}
-    assert where(real["get_cp_conn"], lambda c: c.close()) == {"d": "scrm_cp", "ro": "on"}
-    assert where(real["get_cp_app_conn"], lambda c: c.close()) == {"d": "scrm_cp", "ro": "off"}
+    assert where(real["get_cp_app_conn"], lambda c: c.close()) == {"d": throwaway.LOCAL["cp"].rsplit("/", 1)[1], "ro": "off"}
+    assert where(real["get_cp_conn"], lambda c: c.close()) == {"d": throwaway.LOCAL["cp"].rsplit("/", 1)[1], "ro": "on"}
+    assert where(real["get_cp_app_conn"], lambda c: c.close()) == {"d": throwaway.LOCAL["cp"].rsplit("/", 1)[1], "ro": "off"}
 
 
 def test_config_names():
@@ -346,7 +419,10 @@ if __name__ == "__main__":
     test_staff_payload_shapes()
     test_viewer_is_read_only()
     test_no_cp_row_refused()
-    test_members_may_only_look()
+    test_levels()
+    test_admin_with_an_rm_row()
+    test_admin_with_an_admin_row()
+    test_admin_without_a_row()
     test_partner_token_needs_switch()
     test_relay_as_partner_needs_switch()
     test_origin_guard()

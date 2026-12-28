@@ -10,8 +10,8 @@ Names used below:
 ## What the Direct patch blocks
 Same list as `docs/patches/README-direct.md`.
 - `JOB_<NAME>=0` on the Direct cron: that one job is skipped (its log says `── <name>: skipped (JOB_<NAME>=0)`). Unset = runs as today.
-- `EDITS_MOVED=1` on Direct web: every `POST` / `PUT` / `PATCH` / `DELETE` answers 410 `{"error":"This moved to Supply CRM"}`. So it blocks: add / edit / assign / bulk / notes / unarchive / society fix, CP match scan, supply-sync, assign-missing, visits schedule / reschedule / cancel, users, presets, AI-call convert, click-to-call, call sync, incoming-call acknowledge (and any write route added later).
-  Still open: `GET` / `HEAD` / `OPTIONS` (all reads); `POST /api/auth/google` (sign-in); `POST /api/bonvoice/webhook`; `POST /api/ai-calls/ingest`; `POST /api/sync/sheet` and `/api/sync/oh-pricing`; `POST /api/visits/forms-webhook`; and what did not move: **tickets** (`/api/tickets`, `/api/tickets/...`), **the dialer** (`/api/dialer/...`) and **Live Calls** (`/api/live-calls/...`).
+- `EDITS_MOVED=1` on Direct web: every `POST` / `PUT` / `PATCH` / `DELETE` answers 410 `{"error":"This moved to Supply CRM"}`. So it blocks: add / edit / assign / bulk / notes / unarchive / society fix, CP match scan, supply-sync, assign-missing, visits schedule / reschedule / cancel, presets, AI-call convert, click-to-call, call sync, incoming-call acknowledge (and any write route added later).
+  Still open: `GET` / `HEAD` / `OPTIONS` (all reads); `POST /api/auth/google` (sign-in); `POST /api/bonvoice/webhook`; `POST /api/ai-calls/ingest`; `POST /api/sync/sheet` and `/api/sync/oh-pricing`; `POST /api/visits/forms-webhook`; and what did not move: **tickets** (`/api/tickets`, `/api/tickets/...`), **the dialer** (`/api/dialer/...`), **Live Calls** (`/api/live-calls/...`) and **Users** (`/api/users...`: adding someone, their phone, role, active or not).
 - The dialer has its own switch, `DIALER_ENABLED` (already in Direct). The swap does not change it.
 
 ## 1. Before (days ahead)
@@ -23,8 +23,12 @@ Same list as `docs/patches/README-direct.md`.
 - [ ] **Resume `supply-crm-direct-crons`** (any day before Day 1; it runs every 10 minutes). With no `JOB_DIRECT_*` set it runs nothing and exits 0. Check: its next run's log reads `no job enabled (set JOB_<NAME>=1), nothing run` and the run is green. **Without this step no job of ours ever runs**, whatever is switched on later.
 - [ ] Direct's owner applies `direct-cutover.patch` and deploys web and cron, setting nothing. Check: the next Direct cron run looks as before (that only proves it still runs: the proof the patch is in is Day 1's `skipped` line). **No `JOB_<NAME>=0` does anything until this is deployed.**
 - [ ] In the Render dashboard, `direct-inventory-crons` is Direct's **only** cron job. The older dashboard crons (Locality Map, multi table sync, auto-assign) call `scripts/run_*` directly, so `JOB_<NAME>=0` cannot stop them: delete or suspend any that still exist, or that job keeps running on Direct after its day.
-- [ ] Smoke test (read only unless it is real work): an admin sees the "Direct Inventory" sidebar section; Home, a lead list, a lead popup, Users and Call Log load; someone without a Direct user sees no section; "Assign New Leads" says it is switched off until swap day.
-- [ ] Tell the team what is **not** in Supply CRM: auto-dialer (Schedule Campaign, Previous Campaigns), Live Calls, Tickets (still raised on the old app), Direct's Logs page (use our Logs). Live Calls still moves leads from the old app: a call result moves the lead to follow-up (or call not received), and 10 missed calls on a never-connected lead reject it.
+- [ ] **Give Direct's staff Direct Inventory = Full on the Users page** (`/users`; only Forms super users can save there). Until then only our admins have the section: it is hidden by default, and Read = look only. Full lets them save, and Direct's own role (RM / manager / admin) still decides what. It works at once, no deploy, and it is safe before the swap (both apps write the same database).
+  Who needs it (Direct DB, read only): `SELECT lower(email) AS email, name, role FROM users WHERE is_active ORDER BY 1`. Who has it (Properties DB, read only): `SELECT lower(email) AS email FROM users WHERE is_active AND (is_admin OR is_super OR supplycrm_access->>'direct' = 'full') ORDER BY 1`. Everyone who works in Direct must be in the second list.
+  Someone with no Forms row: add them on the Users page. That creates their Forms row, so they can also sign in to Forms, with no forms to fill. Someone **inactive** in Forms can't use Supply CRM at all, whatever their Direct user says.
+  The other half is their active row in Direct's `users`, added on the **old Direct app's** Users page (our Lead areas page only sets areas and managers): Full opens nothing without it. An admin of ours without one sees everything and can't save ("To make changes here, your email needs a row in Direct Inventory").
+- [ ] Smoke test (read only unless it is real work): an admin opens Direct Inventory from the sidebar (Inventory section, a new tab); Home, a lead list, a lead popup, Lead areas and Call Log load; an RM with Full sees their leads and saves a filter preset; an RM set to Read gets "READ ONLY FOR YOU AS OF NOW" for the same; someone without a Direct user (and not an admin of ours) doesn't see it; "Assign New Leads" says it is switched off until swap day.
+- [ ] Tell the team what is **not** in Supply CRM: auto-dialer (Schedule Campaign, Previous Campaigns), Live Calls, Tickets (still raised on the old app), Direct's Logs page (use our Logs), and Direct's user accounts: a new RM is added, and one who leaves is switched off, on the old app's Users page (someone left active there keeps getting leads). Live Calls still moves leads from the old app: a call result moves the lead to follow-up (or call not received), and 10 missed calls on a never-connected lead reject it.
 - [ ] Tell the team two things Direct already does and we copied as is: an RM can open and edit another RM's lead through its link; the status popup pre-fills an invalid follow-up date (re-pick the date before saving).
 
 ## 2. Jobs: ONE PER DAY
@@ -110,16 +114,17 @@ The **outside hourly scraped-lead feed** (in no repo) also writes new leads stra
 
 ## 4. Last: `EDITS_MOVED=1` on Direct (a weekday morning)
 - [ ] Steps 2 and 3 are all done.
-- [ ] Tell the team that edits and click-to-call are now in Supply CRM; tickets, the dialer and Live Calls stay on the old app.
+- [ ] Everyone who works in Direct has Direct Inventory = Full (step 1's two lists agree). From this step on, someone without it can't change a lead anywhere.
+- [ ] Tell the team that edits and click-to-call are now in Supply CRM; tickets, the dialer, Live Calls and Direct's user accounts stay on the old app.
   - Live Calls' Connected? Yes / No still saves, and **still moves the lead** (to follow-up or call not received, rejected after 10 misses on a never-connected lead). Any other change to the lead (Change status, booking a visit) must be done in Supply CRM.
   - The old app then shows small errors, all harmless: Track Tasks may show a "Not saved — This moved to Supply CRM" toast when it opens (its assign-missing call); saving a filter preset shows the same toast; acknowledging an incoming call fails silently (the call comes back in the bell).
 - [ ] Direct web: `EDITS_MOVED=1`, redeploy.
 - [ ] Checks on the old app: sign-in and lists work; saving a note says "This moved to Supply CRM"; a ticket reply still works.
 - [ ] Checks on ours: add a note, change a status, book a real visit when one is due (it reaches Forms), place a call from a lead.
-- [ ] Next day: logs of both apps have no new errors. Once all five jobs say `skipped` on the Direct cron, it can be suspended. **Keep Direct web running** (tickets, dialer, Live Calls).
+- [ ] Next day: logs of both apps have no new errors. Once all five jobs say `skipped` on the Direct cron, it can be suspended. **Keep Direct web running** (tickets, dialer, Live Calls, Users).
 
 ## 5. Rollback (newest step first)
-- Edits: remove `EDITS_MOVED` on Direct web, redeploy.
+- Edits: remove `EDITS_MOVED` on Direct web, redeploy. Direct's staff can keep Direct Inventory = Full (both apps write the same database). To stop them saving here, set them back to Read on the Users page, but only after `EDITS_MOVED` is removed, or they can act nowhere.
 - A caller: put its old URL back (for the scripts, the line and the property), then remove that token on our web. Direct's addresses are never blocked, so this works at any point.
 - A job: **ours off first**: remove `JOB_DIRECT_<NAME>` (cron, and web for assign-missing / supply-sync), then remove `JOB_<NAME>` on the Direct cron. To stop all of ours at once, suspend `supply-crm-direct-crons`, but the web switches still have to be removed.
 - Edits made in Supply CRM stay; both apps write the same tables.

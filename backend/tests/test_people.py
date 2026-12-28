@@ -42,6 +42,36 @@ def test_inactive_everywhere():
     assert people.who("nobody@openhouse.in") is None
 
 
+def test_inactive_forms_row_ends_all_access():
+    """An inactive Forms row = nobody, whatever active Direct, CP or Tracker row they have. No Forms row at all = still a person."""
+    throwaway.reset()
+    for e in ("off@openhouse.in", "none@openhouse.in"):
+        seed_direct_user(e, role="admin")
+        seed_rm(e, name=e, phone=e)
+        seed("props", "dashboard_users", email=e, name="T", role="admin")
+    seed_forms_user("Off@openhouse.in", active=False)
+    seed_forms_user("null@openhouse.in", active=None)                          # NULL is_active = inactive, as in Forms
+    seed("props", "dashboard_users", email="null@openhouse.in", name="N", role="manager")
+    assert people.who("off@openhouse.in") is None and people.who("null@openhouse.in") is None
+    p = people.who("none@openhouse.in")
+    assert p["forms"] is None and p["direct"] and p["cp"] and p["tracker"], p
+    # an old inactive row and an active one for one email: the active one
+    seed_forms_user("two@openhouse.in", name="Old", active=False)
+    now = seed_forms_user("TWO@openhouse.in", name="Now")
+    assert people.who("two@openhouse.in")["forms"]["id"] == now["id"]
+    assert {p["email"] for p in people.everyone()} == {"none@openhouse.in", "two@openhouse.in"}, people.everyone()
+
+
+def test_forms_access():
+    """The access map as saved: NULL = never set (None), {} = saved with nothing given."""
+    throwaway.reset()
+    seed_forms_user("a@openhouse.in")
+    seed_forms_user("b@openhouse.in", supplycrm_access={})
+    seed_forms_user("c@openhouse.in", supplycrm_access={"tracker": "full"}, is_super=True)
+    got = [people.who(f"{k}@openhouse.in")["forms"] for k in "abc"]
+    assert [f["access"] for f in got] == [None, {}, {"tracker": "full"}] and [f["is_super"] for f in got] == [False, False, True], got
+
+
 def test_cp_admin_without_email_not_found():
     throwaway.reset()
     seed_cp_admin(phone="9000000001", email=None)
@@ -69,12 +99,12 @@ def test_cp_kinds_and_tracker():
 def test_admin_flags_and_duplicates():
     throwaway.reset()
     seed_direct_user("g@openhouse.in", role="admin")
-    assert people.is_admin(people.who("g@openhouse.in"))
+    assert not people.is_admin(people.who("g@openhouse.in"))  # a Direct admin alone is not a Supply CRM admin
     seed_forms_user("h@openhouse.in", is_super=True)
-    p = people.who("h@openhouse.in")
-    assert p["forms"]["is_admin"] and not people.is_admin(p)  # Forms super is not a Supply CRM admin
-    seed_forms_user("i@openhouse.in", is_admin=True, is_manager=True, is_top_manager=True)
-    assert not people.is_admin(people.who("i@openhouse.in"))
+    seed_forms_user("i@openhouse.in", is_admin=True)
+    assert people.is_admin(people.who("h@openhouse.in")) and people.is_admin(people.who("i@openhouse.in"))
+    seed_forms_user("t@openhouse.in", is_manager=True, is_top_manager=True)
+    assert not people.is_admin(people.who("t@openhouse.in"))
     # two RMs, same email: the inactive one is ignored, then lowest id wins
     seed_rm("j@openhouse.in", name="Old", phone="1", is_active=False)
     second = seed_rm("j@openhouse.in", name="Two", phone="2", city="x")
@@ -96,6 +126,8 @@ def test_admin_flags_and_duplicates():
 if __name__ == "__main__":
     test_union()
     test_inactive_everywhere()
+    test_inactive_forms_row_ends_all_access()
+    test_forms_access()
     test_cp_admin_without_email_not_found()
     test_cp_kinds_and_tracker()
     test_admin_flags_and_duplicates()

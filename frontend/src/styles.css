@@ -482,6 +482,11 @@ label { display: block; font-size: 12px; font-weight: 600; color: var(--text-2);
 .page-head h2 { font-size: 24px; }
 .page-head .ph-sub { color: var(--text-muted); font-size: 13.5px; margin-top: 3px; }
 .page-head-spacer { flex: 1; }
+/* The flat's title line (pages/UnitPage.jsx): its name, then Status and Followup Date on the right; under the name when there is no room */
+.un-head { align-items: flex-start; flex-wrap: wrap; }
+.un-head > :first-child { flex: 1 1 360px; min-width: 0; }
+.un-head .un-chips { margin-left: 4px; }
+@media (max-width: 768px) { .un-head .ud-tools { flex: 1 1 100%; } .un-head .ud-tools > * { flex: 1 1 0; min-width: 0; } }
 
 /* ── home: today's task ──────────────────────────────────────────────── */
 .todays-task { margin-bottom: 26px; }
@@ -2107,7 +2112,7 @@ button.cpm-item { width: 100%; text-align: left; font: inherit; color: inherit; 
 /* ── approvals ────────────────────────────────────────────────────────── */
 .ap-modal { max-width: 560px; }
 .ap-head { margin-bottom: 2px; }
-.ap-open { display: inline-block; margin: 12px 0 0; padding-left: 0; }
+.ap-open { display: block; width: fit-content; margin: 12px 0 0; padding-left: 0; }
 .ap-sub { font-size: 12.5px; margin-bottom: 12px; }
 .ap-prices { display: grid; grid-template-columns: auto auto 1fr; gap: 6px 18px; padding: 10px 12px; margin-bottom: 12px; background: var(--surface-2); border: 1px solid var(--border-2); border-radius: var(--r); }
 .ap-prices .field-lbl { display: block; white-space: nowrap; }
@@ -2115,6 +2120,13 @@ button.cpm-item { width: 100%; text-align: left; font: inherit; color: inherit; 
 .ap-terms { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0 16px; }
 .ap-terms .field-row { margin-bottom: 8px; }
 .ap-papers { flex-wrap: wrap; margin: 2px 0 10px; }
+.ap-decide { margin-top: 14px; max-width: 560px; }
+.ap-decide label { display: block; margin-bottom: 4px; font-weight: 600; font-size: 13px; }
+.ap-decide textarea { width: 100%; }
+.ap-decide .modal-actions { margin-top: 10px; }
+.ap-decide .un-warn { margin: 0 0 10px; font-size: 13px; }
+.ap-need { border-color: var(--red-fg); }
+.ap-change { margin-top: 12px; }
 .ap-decided { padding: 10px 12px; margin-top: 4px; font-size: 13px; background: var(--surface-2); border-radius: var(--r-sm); }
 
 /* ── linked source: the one lead or submission the visit was booked from ── */
@@ -2237,13 +2249,43 @@ button.cpm-item { width: 100%; text-align: left; font: inherit; color: inherit; 
 .ud-note { padding: 8px 0; font-size: 13px; border-bottom: 1px solid var(--hairline); }
 .ud-note textarea { width: 100%; margin: 6px 0; }
 .ud-note .ud-remarks { margin: 2px 0 6px; overflow-wrap: anywhere; }
+/* A visit's photos (components/PhotoStrip.jsx): thumbnails, and the viewer they open in */
+.ph-strip { display: flex; flex-wrap: wrap; gap: 14px 12px; margin-bottom: 14px; }
+.ph-thumb { width: 124px; padding: 0; border: 0; background: none; color: var(--text-muted); font-size: 11px; line-height: 1.35; text-align: left; cursor: zoom-in; }
+.ph-thumb img { display: block; width: 124px; height: 86px; margin-bottom: 5px; object-fit: cover; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface-3); }
+.ph-thumb:hover img { border-color: var(--brand); }
+.ph-thumb:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; border-radius: var(--r-sm); }
+.ph-view { place-items: center; padding: 0; background: rgba(10, 8, 7, .88); outline: none; cursor: zoom-out; }
+.ph-view figure { position: relative; display: grid; justify-items: center; gap: 12px; margin: 0; min-width: 200px; cursor: default; }
+.ph-view figure img { display: block; max-width: calc(100vw - 168px); max-height: calc(100vh - 96px); border-radius: var(--r-sm); }
+.ph-view figcaption { padding: 0 12px; color: #fff; font-size: 13px; text-align: center; }
+.ph-view figcaption span { margin: 0 10px; opacity: .7; }
+.ph-view figcaption a { color: #fff; text-decoration: underline; }
+.ph-wait { position: absolute; top: 40%; color: #fff; opacity: .7; }
+.ph-nav, .ph-close { position: fixed; display: grid; place-items: center; width: 48px; height: 48px; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .16); color: #fff; cursor: pointer; }
+.ph-nav:hover, .ph-close:hover { background: rgba(255, 255, 255, .32); }
+.ph-nav:focus-visible, .ph-close:focus-visible { outline: 2px solid #fff; }
+.ph-nav { top: calc(50% - 24px); }
+.ph-prev { left: 18px; }
+.ph-prev svg { transform: rotate(180deg); }
+.ph-next { right: 18px; }
+.ph-close { top: 16px; right: 18px; width: 40px; height: 40px; }
+@media (max-width: 768px) { .ph-view figure img { max-width: 100vw; border-radius: 0; } .ph-nav { width: 42px; height: 42px; background: rgba(0, 0, 0, .5); } .ph-prev { left: 8px; } .ph-next { right: 8px; } }
+/* A note's text and the tables in it (components/NoteText.jsx) */
+.note-para { white-space: pre-wrap; overflow-wrap: anywhere; }
+.note-table-wrap { overflow-x: auto; margin: 4px 0 8px; white-space: normal; }
+.note-table { border-collapse: collapse; }
+.note-table th, .note-table td { padding: 4px 10px; border: 1px solid var(--border); font-size: 12px; line-height: 1.4; text-align: left; white-space: nowrap; }
+.note-table th { background: var(--surface-3); color: var(--text-2); font-weight: 600; }
+.note-table td { background: var(--surface); }
 .ud-note img { display: block; max-width: 240px; border-radius: var(--r-sm); }
 .ud-add { border-bottom: 0; margin-top: 8px; }
 .ud-add label { display: block; margin-bottom: 4px; font-weight: 600; }
 .ud-add textarea { width: 100%; }
 
 /* Team page */
-.tm-add { display: flex; gap: 8px; margin-top: 14px; }
+.tm-add { display: flex; align-items: flex-start; gap: 8px; margin-top: 14px; }
+.tm-add .sms { flex: 1; max-width: 420px; }
 
 /* Mails box (components/units/Boxes.jsx) */
 .bx-mail-body { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -2280,6 +2322,9 @@ button.cpm-item { width: 100%; text-align: left; font: inherit; color: inherit; 
 .ud-edits .field-row { margin-bottom: 0; }
 .ud h4 { margin: 16px 0 8px; }
 .ud .bx-mail > .bx-mail-body { max-height: 380px; overflow-y: auto; }
+/* The same tabs on the flat's full page (pages/UnitPage.jsx): two more of them, and the page scrolls, not the lists in it */
+.un-tabs .city-tabs .tab { padding: 7px 11px; }
+.un-lead .ud-events, .un-lead .bx-mail > .bx-mail-body { max-height: none; }
 @media (max-width: 768px) {
   /* the tool row drops under the timeline filter, both controls shrink to fit, Open full page goes under them at the right */
   .ud-head:has(> .ud-tools) { flex-wrap: wrap; }
@@ -2318,3 +2363,49 @@ button.cpm-item { width: 100%; text-align: left; font: inherit; color: inherit; 
 @media (min-width: 761px) { .modal-detail .expand-inner .sec-notes { grid-column: span 9; } }
 /* Home's two task cards (home-quad, where Tickets made three) stay side by side down to Direct's own 900px (.task-grid). */
 @media (min-width: 901px) { .task-grid.home-quad { grid-template-columns: 1fr 1fr; } }
+
+/* Logs: its four filters on one line */
+.log-bar > * { flex: 1 1 170px; width: auto; }
+
+/* Super admin "view as" (components/ViewAs.jsx, Layout's bar) */
+.view-as-bar { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 0; border-radius: 0; }
+.view-as-list { display: flex; flex-direction: column; max-height: 52vh; overflow: auto; margin-top: 12px; }
+.view-as-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; background: transparent; border: 0; border-bottom: 1px solid var(--border); padding: 9px 6px; color: var(--text); }
+.view-as-row:hover { background: var(--brand-soft); }
+.sidebar-foot:has(> .icon-btn) { display: flex; align-items: center; gap: 6px; }
+.sidebar-foot:has(> .icon-btn) .sidebar-user { flex: 1; min-width: 0; }
+
+/* ── Users page (pages/Users.jsx) ── */
+.us-lead { margin: 0 0 14px; font-size: 13px; }
+.us-team-h .muted { margin-left: 6px; font: 400 13px 'Inter', system-ui, sans-serif; letter-spacing: 0; }
+.us-super { margin-left: 8px; padding: 1px 6px; vertical-align: 1px; }
+/* The popup: the person and Forms on the left, access on the right (between the two on a phone). */
+.us-modal { --pad: 24px; max-width: 900px; padding: var(--pad); }
+.us-modal:focus { outline: none; }
+.us-modal .modal-head-row > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.us-modal section + section { margin-top: 20px; }
+.us-modal section > * + * { margin-top: 14px; }
+.us-modal section label { margin-bottom: 0; }
+.us-modal label > input, .us-modal .filter-block > label + * { margin-top: 6px; }
+.us-modal .bhk-pills + .sms { margin-top: 8px; }
+.us-modal .sms-disabled .sms-chip { padding-right: 10px; }
+.us-modal .pill:disabled { opacity: .55; pointer-events: none; }
+.us-modal .us-note { margin: 6px 0 0; font-size: 12.5px; line-height: 1.45; }
+.us-modal .us-setting { flex-wrap: wrap; margin: 0; padding: 7px 0; border-color: var(--border); }
+.us-setting .bhk-pills { flex: 0 0 194px; }     /* one width, so Hidden, Read and Full line up down the list */
+.us-setting .us-note { flex: 1 0 100%; }
+.us-setting .pill-on:first-child { background: var(--surface-3); border-color: var(--text-faint); color: var(--text); }     /* Hidden stays quiet: what someone has stands out */
+/* Save stays in view while the long popup scrolls (48px = the backdrop's padding, which "sticky" counts) */
+.us-foot { position: sticky; bottom: -48px; margin: 20px calc(-1 * var(--pad)) calc(-1 * var(--pad)); padding: 14px var(--pad); background: var(--surface); border-top: 1px solid var(--border); border-radius: 0 0 var(--r-lg) var(--r-lg); }
+.us-foot .modal-actions { margin-top: 0; }
+.us-foot .modal-error { margin: 0 0 12px; }
+.us-foot .modal-error .btn-link { padding-top: 0; padding-bottom: 0; }
+@media (min-width: 861px) {
+  .us-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto 1fr; column-gap: 32px; }
+  .us-modal .us-access { grid-column: 2; grid-row: 1 / span 2; margin-top: 0; }
+}
+@media (max-width: 560px) {
+  .us-modal { --pad: 16px; }
+  .us-setting .pill { padding: 6px 10px; }
+  .us-setting .bhk-pills { flex-basis: 176px; }
+}

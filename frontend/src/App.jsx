@@ -22,7 +22,7 @@ const Partners = lazy(() => import('./pages/Partners.jsx'));
 const PartnerPage = lazy(() => import('./pages/PartnerPage.jsx'));
 const UnitPage = lazy(() => import('./pages/UnitPage.jsx'));
 const Logs = lazy(() => import('./pages/Logs.jsx'));
-const Team = lazy(() => import('./pages/Team.jsx'));
+const Users = lazy(() => import('./pages/Users.jsx'));
 const Profile = lazy(() => import('./pages/Profile.jsx'));
 const DirectSection = lazy(() => import('./direct/DirectSection.jsx'));
 const CpSection = lazy(() => import('./cp/CpSection.jsx'));
@@ -56,6 +56,12 @@ function CpPublicId() {
   return <Navigate to={CP_PUBLIC_ID.to(publicId)} replace />;
 }
 
+// Logs and Users cover every app, so the Direct and CP tabs have them too, under their own address (components/Layout.jsx SHARED).
+const sharedPages = (tab) => [
+  <Route key="logs" path={`${tab}/logs`} element={<RequireAuth page="logs"><Logs /></RequireAuth>} />,
+  <Route key="users" path={`${tab}/users`} element={<RequireAuth page="users"><Users /></RequireAuth>} />,
+];
+
 export default function App() {
   return (
     <>
@@ -77,14 +83,16 @@ export default function App() {
             <Route path="/payouts" element={<RequireAuth page="payouts"><Payouts /></RequireAuth>} />
             <Route path="/partners" element={<RequireAuth page="partners"><Partners /></RequireAuth>} />
             <Route path="/partners/:code" element={<RequireAuth page="partners"><PartnerPage /></RequireAuth>} />
-            <Route path="/logs" element={<RequireAuth page="logs"><Logs /></RequireAuth>} />
-            <Route path="/team" element={<RequireAuth page="team"><Team /></RequireAuth>} />
+            {sharedPages('')}
+            {sharedPages('/cp')}{/* outside CpSection: CP's styles are for CP's screens */}
+            <Route path="/team" element={<Navigate to="/users?view=teams" replace />} />
             <Route path="/profile" element={<Profile />} />
             <Route element={<DirectSection />}>
               {DIRECT_SCREENS.map(({ path, page, Page }) => (
                 <Route key={path} path={path} element={<RequireAuth page={page}><Page /></RequireAuth>} />
               ))}
               {DIRECT_PAGES.filter((p) => p.to).map(({ path, to }) => <Route key={path} path={path} element={<Navigate to={to} replace />} />)}
+              {sharedPages('/direct')}
               <Route path="/direct/:ohId" element={<DirectOhId />} />
               {/* Any deeper unknown path: Direct Home, as Direct's CatchAll did. */}
               <Route path="/direct/*" element={<Navigate to="/direct" replace />} />

@@ -1,6 +1,6 @@
 # Phase 1 swap day: Tracker edits move to Supply CRM
 
-Plain steps, in order. The Tracker stays up for token approval only. Patches and their READMEs: `docs/patches/`.
+Plain steps, in order. The Tracker stays up for token approval only (since 28 Dec super admins and Rahool can approve in Supply CRM too, on the same record; Prashant and Saransh still use the Tracker, and so does the POCs' "needs attention" list). Patches and their READMEs: `docs/patches/`.
 
 ## What the Tracker patch blocks (with `EDITS_MOVED=1`)
 `PATCH /api/update`, `POST /api/bulk-followup`, `POST` and `PATCH /api/notes`, `PATCH /api/admin/team`, `POST /api/seller-app`, `POST /api/admin/sync-submissions` (bulk CP status write), `PATCH /api/admin/edit-property` (second write path for about 30 fields). Everything else stays, including token approval. Both crons are removed.

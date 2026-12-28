@@ -1,7 +1,7 @@
 // Shell, not a copy: the CP Inventory section, one row per in-app path, in sidebar order. Read by ../App.jsx (routes, lazy
 // screens), ../components/Layout.jsx (sidebar + topbar titles) and ../../scripts/check-copy.mjs (kept screens, CP's route
 // names). Who may open a page is the server's: `page` = its key in backend/services/access.py PAGES (cp_ keys need a CP staff
-// row; our admins get no bypass). Same columns as ../direct/pages.js:
+// row; an admin of ours without one looks only). Same columns as ../direct/pages.js:
 //   path   in-app path (CP's own path under /cp)     page  access key     title  topbar title (CP's TITLES)
 //   load   the screen, a copy in ./pages
 //   nav    sidebar entry: label, icon (a name in ./components/icons.jsx, CP's, as CP's Layout drew it)

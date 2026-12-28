@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { api } from '../api/client.js';
-import SlideTabs from '../components/SlideTabs.jsx';
+import NoteText from '../components/NoteText.jsx';
 import SlideText from '../components/SlideText.jsx';
+import TokenDecision from '../components/TokenDecision.jsx';
 import TruckLoader from '../components/TruckLoader.jsx';
 import { IconCheck, IconChevron } from '../components/icons.jsx';
 import { Sources, Stage, STAGE_COLOR, flatName } from '../components/units/bits.jsx';
+import { LeadTabs, LeadTools } from '../components/units/UnitDropdown.jsx';
 import { formatDateCompact, formatDateShort, formatPrice, variation } from '../utils/format.js';
+import useGet from '../utils/useGet.js';
 
 const when = (iso) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: '2-digit', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' });
 const pct = (v) => (v == null || v === '' ? '—' : `${v}%`);
@@ -37,7 +38,7 @@ function Activity({ items }) {
         <li className="note-item" key={`${e.at}-${i}`}>
           <div className="note-body">
             <div className="note-meta"><strong>{e.title}</strong></div>
-            {e.text && <div className="note-text">{e.text}</div>}
+            {e.text && <div className="note-text"><NoteText text={e.text} /></div>}
             <div className="note-time">{[when(e.at), e.who, e.source].filter(Boolean).join(' · ')}</div>
           </div>
         </li>
@@ -83,41 +84,95 @@ function LinkedSource({ u }) {
   );
 }
 
-export default function UnitPage() {
-  const { ref } = useParams();
-  const nav = useNavigate();
-  const [u, setU] = useState(null);
-  const [error, setError] = useState(null);
-  const [tab, setTab] = useState('overview');
-  useEffect(() => {
-    let live = true;
-    setU(null); setError(null); setTab('overview');
-    api.get(`/api/units/${encodeURIComponent(ref)}`).then((r) => live && setU(r)).catch((e) => live && setError(e.data?.error || e.message));
-    return () => { live = false; };
-  }, [ref]);
-
-  const back = <button type="button" className="btn-link un-back" onClick={() => (window.history.state?.idx > 0 ? nav(-1) : nav('/units'))}><span><IconChevron size={14} /></span> Back</button>;
-  if (error) return <>{back}<div className="banner">{error}</div></>;
-  if (!u) return <div className="loader-block"><TruckLoader label="Loading the flat" /></div>;
-
-  const at = u.stages.indexOf(u.stage);
+// The page's own two tabs. The rest are the lead's, shared with the Supply Tracker's dropdown (LeadTabs).
+function Overview({ u, open }) {
   const gap = u.ask ? variation(u.ask, u.oh_price) : null;
   const cps = u.sources.filter((s) => s.cp_code);
-  const TABS = [['overview', 'Overview'], ['visits', `Visits · ${u.visits.length}`], ['closure', 'Closure'], ['activity', `Activity · ${u.activity.length}`]];
-  const t = u.closure?.terms;
+  return (
+    <div className="un-cols">
+      <div>
+        <div className="card-block">
+          <h3>Pricing</h3>
+          <div className="an-kpis un-kpis">
+            <Tile label="Seller ask" value={formatPrice(u.ask)} />
+            <Tile label="OH price" value={formatPrice(u.oh_price)} sub={u.oh_price && u.area ? `₹${Math.round(u.oh_price / u.area).toLocaleString('en-IN')} / sqft` : null} />
+            <Tile label="Ask vs OH" value={gap ? gap.label : '—'} />
+            <Tile label="Our offer" value={formatPrice(u.offer)} />
+          </div>
+        </div>
+        <div className="card-block">
+          <h3>Sources · {u.sources.length}</h3>
+          {u.sources.length ? <><LinkedSource u={u} /><SourcesTable rows={u.sources} linked={u.linked} /></> : <div className="empty-state">Booked straight in the Forms app.</div>}
+        </div>
+      </div>
+      <div>
+        <div className="card-block">
+          <h3>People</h3>
+          <Field label="POC">{u.owner}</Field>
+          <Field label="Seller">{u.seller || '—'}{u.phone && <> · <a className="inv-link" href={`tel:+91${u.phone}`}>{u.phone}</a></>}</Field>
+          {cps[0] && <Field label="First CP">{cps[0].cp_name} ({cps[0].cp_code}){cps[0].cp_phone && <> · <a className="inv-link" href={`tel:+91${cps[0].cp_phone}`}>{cps[0].cp_phone}</a></>}</Field>}
+          <Field label="Next follow-up">{formatDateShort(u.follow_up)}</Field>
+        </div>
+        <div className="card-block">
+          <h3>Latest activity</h3>
+          <Activity items={u.activity.slice(0, 5)} />
+          {u.activity.length > 5 && <button type="button" className="btn-link" onClick={() => open('timeline')}>See all {u.activity.length}</button>}
+        </div>
+      </div>
+    </div>
+  );
+}
 
+function Closure({ u, onDecided }) {
+  const t = u.closure?.terms;
+  const decidable = u.tk?.token && u.tk.uid === u.closure?.uid;      // the request mail has gone out: the Tracker's own bucket is set
+  return (
+    <div className="card-block">
+      <h3>Closure{u.closure ? ` · ${u.closure.uid}` : ''}</h3>
+      {!u.closure ? <div className="empty-state">No token requested yet.</div> : (
+        <>
+          <Steps items={u.closure.steps.map((s) => ({ label: s.form, sub: `${s.label}${s.at ? ` · ${formatDateCompact(s.at)}` : ''}`, state: s.at ? 'done' : '' }))} />
+          <div className="un-fields">
+            <Field label="Token approval">{{ approved: 'Approved', not_approved: 'Not approved' }[u.closure.approval.decision] || 'No decision recorded'}{u.closure.approval.at && ` · ${u.closure.approval.by}, ${formatDateShort(u.closure.approval.at)}`}</Field>
+            <Field label="Guaranteed sale price">{formatPrice(t.guaranteed_sale_price)}</Field>
+            <Field label="Token">{formatPrice(t.deal_token_amount)}</Field>
+            <Field label="Performance guarantee">{formatPrice(t.performance_guarantee)}</Field>
+            <Field label="Total deposit">{formatPrice(t.total_deposit)}</Field>
+            <Field label="Refundable deposit">{formatPrice(t.refundable_deposit)}</Field>
+            <Field label="Initial period">{days(t.initial_period)}</Field>
+            <Field label="Grace period">{days(t.grace_period)}</Field>
+            <Field label="Registry">{t.registry_status || '—'}</Field>
+            <Field label="Occupancy">{t.occupancy_status || '—'}</Field>
+            <Field label="Brokerage at AMA">{pct(t.brokerage_ama_signed)}</Field>
+            <Field label="Brokerage at registry">{pct(t.brokerage_registry)}</Field>
+          </div>
+          {decidable && <TokenDecision key={u.closure.approval.decision} uid={u.closure.uid} decision={u.closure.approval.decision} terms={t} onDone={onDecided} />}
+        </>
+      )}
+    </div>
+  );
+}
+
+function Flat({ id }) {
+  const nav = useNavigate();
+  const lead = useGet(`/api/units/${encodeURIComponent(id)}`, true);
+  const u = lead.data;
+  const back = <button type="button" className="btn-link un-back" onClick={() => (window.history.state?.idx > 0 ? nav(-1) : nav('/units'))}><span><IconChevron size={14} /></span> Back</button>;
+  if (!u) return lead.error ? <>{back}<div className="banner">{lead.error}</div></> : <div className="loader-block"><TruckLoader label="Loading the flat" /></div>;
+
+  const at = u.stages.indexOf(u.stage);
   return (
     <>
       {back}
-      <div className="page-head">
+      <div className="page-head un-head">
         <div>
           <h2>{u.society} · {flatName(u)}</h2>
           <div className="ph-sub">
             {[u.id, u.city, u.micro_market, u.tier && `L${u.tier}`, u.bhk && `${u.bhk} BHK`, u.area && `${Math.round(u.area).toLocaleString('en-IN')} sqft`, u.floor && `Floor ${u.floor}`].filter(Boolean).join(' · ')}
+            {' '}<Sources u={u} />
           </div>
         </div>
-        <div className="page-head-spacer" />
-        <Sources u={u} />
+        <LeadTools u={u} onChange={lead.reload} />
       </div>
 
       <div className="card-block">
@@ -128,93 +183,13 @@ export default function UnitPage() {
         {at >= 0 && <Steps items={u.stages.map((s, i) => ({ label: s, state: i < at ? 'done' : i === at ? 'now' : '' }))} />}
       </div>
 
-      <div className="toolbar">
-        <SlideTabs className="city-tabs">
-          {TABS.map(([v, l]) => <button key={v} type="button" className={`tab ${tab === v ? 'tab-active' : ''}`} onClick={() => setTab(v)}>{l}</button>)}
-        </SlideTabs>
-      </div>
-
-      {tab === 'overview' && (
-        <div className="un-cols">
-          <div>
-            <div className="card-block">
-              <h3>Pricing</h3>
-              <div className="an-kpis un-kpis">
-                <Tile label="Seller ask" value={formatPrice(u.ask)} />
-                <Tile label="OH price" value={formatPrice(u.oh_price)} sub={u.oh_price && u.area ? `₹${Math.round(u.oh_price / u.area).toLocaleString('en-IN')} / sqft` : null} />
-                <Tile label="Ask vs OH" value={gap ? gap.label : '—'} />
-                <Tile label="Our offer" value={formatPrice(u.offer)} />
-              </div>
-            </div>
-            <div className="card-block">
-              <h3>Sources · {u.sources.length}</h3>
-              {u.sources.length ? <><LinkedSource u={u} /><SourcesTable rows={u.sources} linked={u.linked} /></> : <div className="empty-state">Booked straight in the Forms app.</div>}
-            </div>
-          </div>
-          <div>
-            <div className="card-block">
-              <h3>People</h3>
-              <Field label="POC">{u.owner}</Field>
-              <Field label="Seller">{u.seller || '—'}{u.phone && <> · <a className="inv-link" href={`tel:+91${u.phone}`}>{u.phone}</a></>}</Field>
-              {cps[0] && <Field label="First CP">{cps[0].cp_name} ({cps[0].cp_code}){cps[0].cp_phone && <> · <a className="inv-link" href={`tel:+91${cps[0].cp_phone}`}>{cps[0].cp_phone}</a></>}</Field>}
-              <Field label="Next follow-up">{formatDateShort(u.follow_up)}</Field>
-            </div>
-            <div className="card-block">
-              <h3>Latest activity</h3>
-              <Activity items={u.activity.slice(0, 5)} />
-              {u.activity.length > 5 && <button type="button" className="btn-link" onClick={() => setTab('activity')}>See all {u.activity.length}</button>}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {tab === 'visits' && (
-        <div className="card-block">
-          <h3>Visits</h3>
-          {!u.visits.length ? <div className="empty-state">No visit booked yet.</div> : (
-            <div className="an-table-wrap">
-              <table className="data-table">
-                <thead><tr><th>Forms ID</th><th>Date</th><th>Field exec</th><th>POC</th><th>Status</th></tr></thead>
-                <tbody>
-                  {u.visits.map((v) => (
-                    <tr key={v.ref}>
-                      <td>{v.ref}</td><td>{formatDateShort(v.visit_date)}{v.visit_time ? `, ${v.visit_time}` : ''}</td>
-                      <td>{v.field_exec || '—'}</td><td>{v.owner || '—'}</td><td><Stage stage={v.stage} detail={v.detail} /></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
-
-      {tab === 'closure' && (
-        <div className="card-block">
-          <h3>Closure{u.closure ? ` · ${u.closure.uid}` : ''}</h3>
-          {!u.closure ? <div className="empty-state">No token requested yet.</div> : (
-            <>
-              <Steps items={u.closure.steps.map((s) => ({ label: s.form, sub: `${s.label}${s.at ? ` · ${formatDateCompact(s.at)}` : ''}`, state: s.at ? 'done' : '' }))} />
-              <div className="un-fields">
-                <Field label="Token approval">{{ approved: 'Approved', not_approved: 'Not approved' }[u.closure.approval.decision] || 'No decision recorded'}{u.closure.approval.at && ` · ${u.closure.approval.by}, ${formatDateShort(u.closure.approval.at)}`}</Field>
-                <Field label="Guaranteed sale price">{formatPrice(t.guaranteed_sale_price)}</Field>
-                <Field label="Token">{formatPrice(t.deal_token_amount)}</Field>
-                <Field label="Performance guarantee">{formatPrice(t.performance_guarantee)}</Field>
-                <Field label="Total deposit">{formatPrice(t.total_deposit)}</Field>
-                <Field label="Refundable deposit">{formatPrice(t.refundable_deposit)}</Field>
-                <Field label="Initial period">{days(t.initial_period)}</Field>
-                <Field label="Grace period">{days(t.grace_period)}</Field>
-                <Field label="Registry">{t.registry_status || '—'}</Field>
-                <Field label="Occupancy">{t.occupancy_status || '—'}</Field>
-                <Field label="Brokerage at AMA">{pct(t.brokerage_ama_signed)}</Field>
-                <Field label="Brokerage at registry">{pct(t.brokerage_registry)}</Field>
-              </div>
-            </>
-          )}
-        </div>
-      )}
-
-      {tab === 'activity' && <div className="card-block"><h3>Activity</h3><Activity items={u.activity} /></div>}
+      <LeadTabs id={u.id} lead={lead} overview={(open) => <Overview u={u} open={open} />} closure={<Closure u={u} onDecided={lead.reload} />} />
     </>
   );
+}
+
+// Another flat starts fresh: its own data, on its first tab.
+export default function UnitPage() {
+  const { ref } = useParams();
+  return <Flat key={ref} id={ref} />;
 }

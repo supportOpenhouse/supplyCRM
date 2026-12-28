@@ -29,7 +29,9 @@ export const DIRECT_PAGES = [
   { path: '/direct/report/detail', page: 'direct_my_report', title: 'Report', load: () => import('./pages/ReportDetail.jsx') },
   { path: '/direct/track-tasks', page: 'direct_track_tasks', title: 'Track Tasks', load: () => import('./pages/TrackTasks.jsx'),
     nav: { label: 'Track Tasks', icon: 'IconTasks' } },
-  { path: '/direct/users', page: 'direct_users', title: 'Users', load: () => import('./pages/Users.jsx'), nav: { label: 'Users', icon: 'IconUsers' } },
+  // Direct's own Users without the accounts (user, 28 Dec; adding someone, phone, role and active stay in Direct's app): areas, clashing
+  // societies and reassigning, i.e. who gets which leads. "Users" in this tab is the page for every app (../pages/Users.jsx, at /direct/users).
+  { path: '/direct/lead-areas', page: 'direct_users', title: 'Lead areas', load: () => import('./pages/Users.jsx'), nav: { label: 'Lead areas', icon: 'IconUsers' } },
   { path: '/direct/ai-calls', page: 'direct_ai_calls', title: 'AI Calls', load: () => import('./pages/AiCalls.jsx'), nav: { label: 'AI Calls', icon: 'IconPhone' } },
   { path: '/direct/profile', page: 'direct_profile', title: 'My Profile', load: () => import('./pages/MyProfile.jsx'), nav: { label: 'My Profile', icon: 'IconUser' } },
 ];

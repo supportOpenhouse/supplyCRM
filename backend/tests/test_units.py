@@ -235,9 +235,9 @@ def test_list_endpoint():
     from backend.api import auth, units as api
     from backend.app import create_app
     from backend.tests import throwaway
-    from backend.tests.test_people import seed_direct_user
+    from backend.tests.test_people import seed_forms_user
     throwaway.use(); throwaway.reset()
-    seed_direct_user("ad@openhouse.in", role="admin")
+    seed_forms_user("ad@openhouse.in", is_admin=True)
     flats = [tflat("A", "Visit Scheduled", starred=True), tflat("B", "Token Requested", token="approved"), tflat("C", "Token Requested", token=""),
              tflat("D", "Dead - Sold", poc="Ravi"), tflat("G", "")]
     real = api._data

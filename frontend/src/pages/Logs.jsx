@@ -28,7 +28,7 @@ export default function Logs() {
   const on = (k) => ({ value: f[k], onChange: (e) => setF({ ...f, [k]: e.target.value }) });
   return (
     <>
-      <div className="toolbar">
+      <div className="toolbar log-bar">
         <select aria-label="App" {...on('app')}><option value="">ALL</option><option>Direct</option><option>CP</option><option>Properties</option></select>
         <input type="text" placeholder="Action (exact)" aria-label="Action" {...on('action')} />
         <input type="text" placeholder="Who (exact)" aria-label="Who" {...on('actor')} />

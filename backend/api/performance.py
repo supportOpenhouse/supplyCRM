@@ -4,9 +4,9 @@ from __future__ import annotations
 from collections import Counter
 from datetime import date
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, g, jsonify, request
 
-from ..services import performance as svc
+from ..services import access, people as persons, performance as svc
 from .auth import require_page
 from .units import OPEN_STATUSES, _filter, _mine, _today
 
@@ -16,7 +16,8 @@ bp = Blueprint("performance", __name__, url_prefix="/api/performance")
 @bp.get("")
 @require_page("performance")
 def performance():
-    """month = YYYY-MM (default: this month). With a city, places are its micro markets instead of the cities."""
+    """month = YYYY-MM (default: this month). With a city, places are its micro markets instead of the cities.
+    An admin gets everyone's numbers, a manager their team's and their own, an RM their own."""
     today, city, raw = _today(), (request.args.get("city") or "").strip(), (request.args.get("month") or "").strip()
     try:
         month = date.fromisoformat(f"{raw}-01") if raw else today.replace(day=1)
@@ -25,7 +26,9 @@ def performance():
     if month > today:
         return jsonify({"error": "That month hasn't started"}), 400
     units = [u for u in _mine()["units"] if not city or u["city"] == city]
-    r = svc.report(units, month, today, by_city=not city, skip=svc.managers())
+    p = g.user["person"]
+    names = None if persons.is_admin(p) else access.forms_names(p)
+    r = svc.report(units, month, today, by_city=not city, skip=svc.managers() if names is None else set(), names=names)
     return jsonify({**r, "people": with_links(r["people"], units, today)})
 
 

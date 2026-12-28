@@ -4,13 +4,13 @@ import { formatDateShort } from '../../utils/format.js';
 import useGet from '../../utils/useGet.js';
 import ReadOnly from '../ReadOnly.jsx';
 
-// The Supply Closure Tracker's Mails and Seller App sections (api/boxes.py), as tabs of the Supply Tracker dropdown (UnitDropdown).
+// The Supply Closure Tracker's Mails and Seller App sections (api/boxes.py), as tabs of a flat (LeadTabs in UnitDropdown.jsx).
 // Non-LEGACY flats only. Only TMD links over https are followed or opened.
 const safe = (url) => (typeof url === 'string' && url.startsWith('https://') ? url : null);
 const when = (iso) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: '2-digit', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' });
 const sender = (from) => String(from || '').match(/^\s*"?([^"<]+?)"?\s*<([^>]+)>/)?.[1] || from;   // the Tracker's mailSender: the name, else the address
 
-// The flat's token and Deal Terms mails (GET /api/boxes/<id>/mails, read by UnitDropdown when the row opens).
+// The flat's token and Deal Terms mails (GET /api/boxes/<id>/mails, read by LeadTabs when the flat opens).
 // A thread that was sent but can't be read is said so; one not sent yet is left out (as the Tracker).
 export function Mails({ data, error }) {
   if (error) return <div className="note-error">{error}</div>;
@@ -146,7 +146,7 @@ function Papers({ id, papers, group, title, canUpload, reload }) {
                   </div>
                 ))}
                 {canUpload && SLOTS.includes(p.slot) && (busy === p.slot ? <div className="muted">Uploading…</div>
-                  : <ReadOnly><button type="button" className="btn-ghost" disabled={!!busy} onClick={() => pick(p)}>Upload</button></ReadOnly>)}
+                  : <ReadOnly page="units"><button type="button" className="btn-ghost" disabled={!!busy} onClick={() => pick(p)}>Upload</button></ReadOnly>)}
               </td>
             </tr>
           ))}

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client.js';
 import PageState from '../components/PageState.jsx';
+import ReadOnly from '../components/ReadOnly.jsx';
 import SlideTabs from '../components/SlideTabs.jsx';
 import SlideText, { slideOnHover } from '../components/SlideText.jsx';
 import Pager from '../components/units/Pager.jsx';
@@ -48,13 +49,15 @@ function Compare({ m, canSave, onDone }) {
           ))}
         </tbody>
       </table>
-      {m.alias && (
-        <label className="mr-remember"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> Always read tower “{m.alias.from}” as “{m.alias.to}” in this society</label>
-      )}
-      <div className="modal-actions mr-actions">
-        <button type="button" className="btn-primary" disabled={busy || !canSave} onClick={() => decide('same')}>Same flat</button>
-        <button type="button" className="btn-ghost" disabled={busy || !canSave} onClick={() => decide('different')}>Different flats</button>
-      </div>
+      <ReadOnly page="match_review">
+        {m.alias && (
+          <label className="mr-remember"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> Always read tower “{m.alias.from}” as “{m.alias.to}” in this society</label>
+        )}
+        <div className="modal-actions mr-actions">
+          <button type="button" className="btn-primary" disabled={busy || !canSave} onClick={() => decide('same')}>Same flat</button>
+          <button type="button" className="btn-ghost" disabled={busy || !canSave} onClick={() => decide('different')}>Different flats</button>
+        </div>
+      </ReadOnly>
     </div>
   );
 }
@@ -148,7 +151,7 @@ function Decided({ params, set }) {
                 <td><SlideText>{d.alias ? `“${d.alias.from}” = “${d.alias.to}”` : '—'}</SlideText></td>
                 <td><SlideText>{d.decided_by.split('@')[0]}</SlideText></td>
                 <td>{formatDateShort(d.decided_at)}</td>
-                <td>{d.undone_at ? <span className="muted">Undone</span> : <button type="button" className="btn-ghost btn-xs" disabled={busy === d.id} onClick={() => undo(d.id)}>Undo</button>}</td>
+                <td>{d.undone_at ? <span className="muted">Undone</span> : <ReadOnly page="match_review"><button type="button" className="btn-ghost btn-xs" disabled={busy === d.id} onClick={() => undo(d.id)}>Undo</button></ReadOnly>}</td>
               </tr>
             ))}
           </tbody>

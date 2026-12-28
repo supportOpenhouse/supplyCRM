@@ -4,17 +4,23 @@ graph() builds CP's staff graph on the throwaway DB (reset first, so no teardown
 BOTH managers, rm2 to nobody), an admin, a CP owned by rm, and one submission. The port's only changes: each person has
 an email and signs in with OUR token (throwaway.bearer), as CP staff do here, so the admin row has role 'admin'; CP signed
 its own JWTs instead (those are partner sessions here, off until CP_PARTNER_API=1).
+full(*emails) lets CP staff save, for every CP test: a CP row alone may only look.
 """
 import time
 
-from backend import config
 from backend.app import create_app
 from backend.tests import throwaway
+from backend.tests.test_people import seed_forms_user
 from backend.tests.throwaway import bearer, seed
 
 throwaway.use()
-config.MEMBERS_READ_ONLY = ""    # CP's own rules under the view-only switch (that one: test_cp_auth)
 throwaway.no_http()
+
+
+def full(*emails):
+    """CP Inventory = Full on the Users page (a Forms row each): CP's own rules then decide what they may save."""
+    for e in emails:
+        seed_forms_user(e, name=e, supplycrm_access={"cp": "full"})
 
 
 def client():
@@ -42,6 +48,7 @@ def graph() -> dict:
     row = seed("cp", "submissions", cp_id=ids["cp"], society_name=f"{tag}-society", status="Submitted")
     ids["submission"] = row["id"]
     ids["public_id"] = row.get("public_id")
+    full("admin@openhouse.in", "mgr@openhouse.in", "mgr2@openhouse.in", "rm@openhouse.in", "rm2@openhouse.in")
     ids["headers"] = {"admin": bearer("admin@openhouse.in"), "manager": bearer("mgr@openhouse.in"), "manager2": bearer("mgr2@openhouse.in"),
                       "rm": bearer("rm@openhouse.in"), "rm2": bearer("rm2@openhouse.in")}
     return ids

@@ -3,12 +3,14 @@ import { Link } from 'react-router-dom';
 import { formatDateShort, formatPrice, variation } from '../../utils/format.js';
 import useGet from '../../utils/useGet.js';
 import PageState from '../PageState.jsx';
+import PhotoStrip from '../PhotoStrip.jsx';
 import SlideTabs from '../SlideTabs.jsx';
 import SlideText from '../SlideText.jsx';
 import { flatName, statusColor } from './bits.jsx';
 import { Mails, SellerAppBox } from './Boxes.jsx';
 import FieldEdits, { StatusField } from './FieldEdits.jsx';
 import FollowUp from './FollowUp.jsx';
+import NoteText from '../NoteText.jsx';
 import ReadOnly from '../ReadOnly.jsx';
 import Notes from './Notes.jsx';
 
@@ -46,7 +48,7 @@ function Events({ items, empty }) {
             <li className="ud-event">
               <span className="muted">{timeOf(e.at)}</span>
               <strong>{KIND[e.kind]}</strong>
-              <span className={e.kind === 'call' ? (e.ok ? 'an-good' : 'an-bad') : ''}>{e.kind === 'note' ? e.text : [e.kind === 'call' && e.title === 'Call' ? null : e.title, e.text].filter(Boolean).join(': ')}</span>
+              <span className={e.kind === 'call' ? (e.ok ? 'an-good' : 'an-bad') : ''}>{e.kind === 'note' ? <NoteText text={e.text} /> : [e.kind === 'call' && e.title === 'Call' ? null : e.title, e.text].filter(Boolean).join(': ')}</span>
               <span className="muted">{[e.who, e.source].filter(Boolean).join(' · ')}</span>
             </li>
           </Fragment>
@@ -69,12 +71,13 @@ function Calls({ u }) {
 
 function Details({ u }) {
   const cp = u.sources.find((s) => s.cp_code);
+  const { poc, followup } = u.tk || { poc: u.owner, followup: u.follow_up };      // no Forms record yet (full page only): the lead's own
   return (
     <Fields rows={[
       [u.cp_contact ? 'Contact (not the seller)' : 'Seller Name', u.seller], ['Phone', u.phone], ['Source', u.channels.join(', ') || 'CP'], ['CP Name', cp && `${cp.cp_name} (${cp.cp_code})`],
-      ['POC', u.tk.poc], ['Status', u.status || '—'], ['Society', u.society], ['Tower · Unit No.', flatName(u)],
+      ['POC', poc], ['Status', u.status || '—'], ['Society', u.society], ['Tower · Unit No.', flatName(u)],
       ['Config · Area (in Sqft)', [u.bhk && `${u.bhk} BHK`, u.area && sqft(u.area)].filter(Boolean).join(' · ')], ['Floor', u.floor], ['Ask', formatPrice(u.ask)], ['OH Price', formatPrice(u.oh_price)],
-      ['Ask vs OH Price', gap(u.ask, u.oh_price)], ['Followup Date', u.tk.followup && formatDateShort(u.tk.followup)], ['Location', list(u.society_info.locality, u.city)], ['Created', formatDateShort(u.opened_at)],
+      ['Ask vs OH Price', gap(u.ask, u.oh_price)], ['Followup Date', followup && formatDateShort(followup)], ['Location', list(u.society_info.locality, u.city)], ['Created', formatDateShort(u.opened_at)],
     ]} />
   );
 }
@@ -129,12 +132,8 @@ function Visit({ u }) {
         ] : []),
       ]} />
       {r?.visit_remarks && <p className="ud-remarks">{r.visit_remarks}</p>}
-      {r && (r.video_link || r.photos.length > 0) && (
-        <div className="ud-links">
-          {r.video_link && <a className="city-chip" href={r.video_link} target="_blank" rel="noreferrer">▶ Video/Photos</a>}
-          {r.photos.map((p, i) => <a key={i} className="city-chip" href={p.url} target="_blank" rel="noreferrer">{p.label}</a>)}
-        </div>
-      )}
+      {r?.video_link && <div className="ud-links"><a className="city-chip" href={r.video_link} target="_blank" rel="noreferrer">▶ Video/Photos</a></div>}
+      {r?.photos.length > 0 && <PhotoStrip photos={r.photos} />}
       {!r?.photos?.length && <p className="ud-remarks muted">Visit not completed — no images available</p>}
       {u.visits.length > 1 && <Grid cols={['Forms ID', 'Visit', 'Field Exec', 'POC', 'Status']} rows={u.visits.map((x) => ({ key: x.ref, on: x.ref === v.ref,
         cells: [x.ref, formatDateShort(x.visit_date), x.field_exec, x.owner, <><span className="stage-dot" style={{ background: statusColor(x.status) }} />{x.status || '—'}</>] }))} />}
@@ -142,44 +141,44 @@ function Visit({ u }) {
   );
 }
 
-// What drops down under a flat in the Supply Tracker list: the lead, plus the Supply Closure Tracker's edits.
-// The edits live only here; the unit page is read-only. The tool row (Status, Followup Date, Open full page) sits in one place on every tab.
-export default function UnitDropdown({ id, onChange }) {
-  const { data: u, error, reload } = useGet(`/api/units/${encodeURIComponent(id)}`, true);
-  const [tab, setTab] = useState('timeline');
+// Status and Followup Date, on any flat with a Forms record: in the dropdown's tool row, and beside the flat's name on its full page.
+export function LeadTools({ u, onChange }) {
+  if (!u.linked?.visit) return null;
+  return (
+    <div className="ud-tools">
+      <ReadOnly page="units"><StatusField id={u.id} onChange={onChange} /></ReadOnly>
+      <ReadOnly page="units"><label className="muted">Followup Date <FollowUp id={u.id} onChange={onChange} /></label></ReadOnly>
+    </div>
+  );
+}
+
+// A flat's lead as tabs, with the Supply Closure Tracker's edits: under a row of the Supply Tracker list (UnitDropdown below), and on the
+// flat's full page (pages/UnitPage.jsx), which adds its own two: `overview` (called with a way to go to another tab) and `closure`.
+// `lead` = useGet of /api/units/<id>. The dropdown's tool row sits in one place on every tab.
+export function LeadTabs({ id, lead: { data: u, error, reload }, onChange, overview, closure }) {
+  const [tab, setTab] = useState(overview ? 'overview' : 'timeline');
   const [kind, setKind] = useState('all');                  // the Timeline filter
   const [view, setView] = useState('price');                // Society & pricing: Pricing / Sizes in society / Our inventory
-  const visit = u?.linked?.visit;                          // the flat's current Forms record
+  const visit = u?.linked?.visit;                          // the flat's current Forms record: notes and edits go on it
   const forms = !!visit && !visit.startsWith('LEGACY-');   // the Tracker shows Mails / Seller App on non-legacy rows only
   // both read when the row opens (the Tracker does too): the notes thread (its count is on the tab), and the mails, whose tab
   // shows only when the answer has a mail thread
-  const notes = useGet(`/api/notes/${encodeURIComponent(id)}`, true);
+  const notes = useGet(!u || visit ? `/api/notes/${encodeURIComponent(id)}` : null, true);
   const mails = useGet(forms ? `/api/boxes/${encodeURIComponent(id)}/mails` : null, true);
   if (!u || error) return <PageState error={error} label="Loading the lead" />;
   const changed = () => { reload(); onChange?.(); };        // an edit: the lead and the list read again
+  const open = (k) => { if (k !== tab) { setKind('all'); setView('price'); } setTab(k); };
   const count = (k) => u.activity.filter((e) => e.kind === k).length;
   const TABS = [
+    ...(overview ? [['overview', 'Overview']] : []),
     ['timeline', 'Timeline'], ['details', 'Lead details'], ['qual', 'Qualification'], ['calls', 'Call trail', count('call')], ['society', 'Society & pricing'],
-    ...(u.visits.length ? [['visit', 'Visit report']] : []), ['notes', 'Notes', notes.data?.notes.length || null],   // the Tracker's "Notes {n}"
-    ...(visit ? [['edits', 'Closure edits']] : []), ...(forms ? [['seller', 'Seller App']] : []),
+    ...(u.visits.length ? [['visit', 'Visit report']] : []), ...(visit ? [['notes', 'Notes', notes.data?.notes.length || null]] : []),   // the Tracker's "Notes {n}"
+    ...(closure ? [['closure', 'Closure']] : []), ...(visit ? [['edits', 'Closure edits']] : []), ...(forms ? [['seller', 'Seller App']] : []),
     ...(mails.error || mails.data?.has_mail_thread ? [['mails', 'Mails', mails.data?.messages.length || null]] : []),   // last: it appears after its read, and no other tab moves
   ];
-  return (
-    <div className="ud">
-      <div className="ud-head">
-        <Pills label="Lead sections" items={TABS} value={tab} onPick={(k) => { if (k !== tab) { setKind('all'); setView('price'); } setTab(k); }} />
-      </div>
-      {/* a tab's own pills share the tool row: the Timeline filter, Society & pricing's views */}
-      <div className={tab === 'timeline' || tab === 'society' ? 'ud-head' : 'ud-head ud-head-end'}>
-        {tab === 'society' && <Pills label="Society and pricing" value={view} onPick={setView}
-          items={[['price', 'Pricing'], ['sizes', 'Sizes in society', u.society_info.sizes.length], ['homes', 'Our inventory', u.society_info.homes.length]]} />}
-        {tab === 'timeline' && <Pills label="Filter timeline" value={kind} onPick={setKind} items={[['all', 'ALL', u.activity.length], ['call', 'Calls', count('call')], ['note', 'Comments', count('note')], ['stage', 'Stages & updates', count('stage')]]} />}
-        <div className="ud-tools">
-          <ReadOnly><StatusField id={u.id} onChange={changed} /></ReadOnly>
-          <ReadOnly><label className="muted">Followup Date <FollowUp id={u.id} onChange={changed} /></label></ReadOnly>
-        </div>
-        <Link className="btn-link" to={`/units/${u.id}`}>Open full page</Link>
-      </div>
+  const pills = tab === 'timeline' || tab === 'society';
+  const section = (
+    <>
       {tab === 'timeline' && <Events items={kind === 'all' ? u.activity : u.activity.filter((e) => e.kind === kind)} empty="Nothing here yet." />}
       {tab === 'details' && <Details u={u} />}
       {tab === 'qual' && <Qualification u={u} />}
@@ -187,9 +186,30 @@ export default function UnitDropdown({ id, onChange }) {
       {tab === 'society' && <Society u={u} tab={view} />}
       {tab === 'visit' && <Visit u={u} />}
       {tab === 'notes' && <Notes id={u.id} data={notes.data} error={notes.error} reload={notes.reload} onChange={changed} />}
-      {tab === 'edits' && <ReadOnly><FieldEdits id={u.id} onChange={changed} /></ReadOnly>}
+      {tab === 'edits' && <ReadOnly page="units"><FieldEdits id={u.id} onChange={changed} /></ReadOnly>}
       {tab === 'seller' && <SellerAppBox id={u.id} />}
       {tab === 'mails' && <Mails data={mails.data} error={mails.error} />}
-    </div>
+    </>
   );
+  return (
+    <>
+      <div className={overview ? 'ud-head un-tabs' : 'ud-head'}><Pills label="Lead sections" items={TABS} value={tab} onPick={open} /></div>
+      {/* a tab's own pills share the tool row: the Timeline filter, Society & pricing's views */}
+      {(pills || !overview) && (
+        <div className={pills ? 'ud-head' : 'ud-head ud-head-end'}>
+          {tab === 'society' && <Pills label="Society and pricing" value={view} onPick={setView}
+            items={[['price', 'Pricing'], ['sizes', 'Sizes in society', u.society_info.sizes.length], ['homes', 'Our inventory', u.society_info.homes.length]]} />}
+          {tab === 'timeline' && <Pills label="Filter timeline" value={kind} onPick={setKind} items={[['all', 'ALL', u.activity.length], ['call', 'Calls', count('call')], ['note', 'Comments', count('note')], ['stage', 'Stages & updates', count('stage')]]} />}
+          {!overview && <><LeadTools u={u} onChange={changed} /><Link className="btn-link" to={`/units/${u.id}`}>Open full page</Link></>}
+        </div>
+      )}
+      {tab === 'overview' ? overview(open) : tab === 'closure' ? closure : overview ? <div className="card-block ud un-lead">{section}</div> : section}
+    </>
+  );
+}
+
+// What drops down under a flat in the Supply Tracker list.
+export default function UnitDropdown({ id, onChange }) {
+  const lead = useGet(`/api/units/${encodeURIComponent(id)}`, true);
+  return <div className="ud"><LeadTabs id={id} lead={lead} onChange={onChange} /></div>;
 }

@@ -7,6 +7,7 @@
 //   ticket       the ticket bits, listed in the config by file and source line
 //   dialer       anything that only reaches the dialer / Live Calls (Direct; none were needed)
 //   switched_off the "Switched off until swap day" message on a switched-off job route's answer, listed in the config
+//   accounts     Direct's user accounts (add, email, phone, role, active) are off its Users screen, listed in the config
 //   portal       an element the source renders through a portal, outside the section's wrapper, gets its own wrapper
 //                (cp: <div className="cp-scope cp-portal">, so CP's scoped styles reach it; ruling, Task 6), listed in the config
 //   transport    a request the source makes by hand goes out through this app's one client instead (cp: cloudinary.js's
@@ -93,6 +94,30 @@ const DIRECT = {
     'components/ReassignLeadsButton.jsx': [
       { kind: 'switched_off', after: 26, expect: "      const r = await api.post('/api/inventory/assign-missing'",
         add: [`      if (r.switched_off) return window.alert('${DIRECT_OFF}');`] },
+    ],
+    // The user accounts are off Direct's own Users screen (user, 28 Dec): it is "Lead areas" here, only who gets which leads. Accounts stay in Direct's app.
+    'pages/Users.jsx': [
+      { kind: 'accounts', del: [4, 4], expect: 'import { CITIES, formatDateShort }', add: ["import { formatDateShort } from '../utils/format.js';"] },
+      { kind: 'accounts', del: [6, 6], expect: 'import SearchableMultiSelect', add: [] },
+      { kind: 'accounts', del: [9, 11], expect: 'const ROLES = ', add: [] },
+      { kind: 'accounts', del: [31, 32], expect: '  const [draft, setDraft]', add: [] },
+      { kind: 'accounts', del: [41, 43], expect: '  // Manager applies only to RMs', add: [] },
+      { kind: 'accounts', del: [58, 59], expect: '  const sortedUsers = useMemo', add: ['  const sortedUsers = useMemo(() => {', "    const people = users.filter((u) => u.is_active && u.role !== 'admin');   // who gets or oversees leads", '    if (!sort.field) return people;'] },
+      { kind: 'accounts', del: [61, 61], expect: '    return [...users].sort(', add: ["    return [...people].sort((a, b) => { const av = keyOf(a), bv = keyOf(b); if (av < bv) return sort.dir === 'asc' ? -1 : 1; if (av > bv) return sort.dir === 'asc' ? 1 : -1; return 0; });"] },
+      { kind: 'accounts', del: [64, 71], expect: '  function toggleCity(c)', add: [] },
+      { kind: 'accounts', del: [74, 100], expect: '      <div className="card-block">', add: [] },
+      { kind: 'accounts', del: [102, 102], expect: '        <h3>All users</h3>', add: ['        <h3>Who gets which leads</h3>'] },
+      { kind: 'accounts', del: [105, 105], expect: '            <SortTh field="email"', add: [] },
+      { kind: 'accounts', del: [107, 108], expect: '            <th>Phone</th>', add: [] },
+      { kind: 'accounts', del: [115, 115], expect: '              <TableLoader colSpan={7} />', add: ['              <TableLoader colSpan={4} />'] },
+      { kind: 'accounts', del: [118, 122], expect: '                <tr key={u.id} className=', add: ['                <tr key={u.id}>', "                  <td>{u.name || u.email}{u.role === 'manager' && <> <span className=\"role-chip\">Manager</span></>}</td>"] },
+      { kind: 'accounts', del: [124, 124], expect: '                  <td><span className="usr-scope"', add: ['                  <td>{scopeSummary(u)}</td>'] },
+    ],
+    'components/UserEditModal.jsx': [
+      { kind: 'accounts', del: [24, 25], expect: '  const [phone, setPhone]', add: [] },
+      { kind: 'accounts', del: [55, 55], expect: '      const body = { is_active: isActive,', add: ['      const body = { manager_ids: managerIds, cities, micro_market: microMarkets, society: societies };'] },
+      { kind: 'accounts', del: [68, 72], expect: '          <div>', add: [] },
+      { kind: 'accounts', del: [80, 86], expect: '          <div>', add: [] },
     ],
     'pages/CallLog.jsx': [
       { kind: 'switched_off', after: 100, expect: '      const r = await api.post(`/api/bonvoice/calls/sync',

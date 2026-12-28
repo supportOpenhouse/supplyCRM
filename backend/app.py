@@ -22,7 +22,6 @@ from .api import auth as auth_api
 from .api import boxes as boxes_api
 from .api import home as home_api
 from .api import logs as logs_api
-from .api import team as team_api
 from .api import matches as matches_api
 from .api import notes as notes_api
 from .api import followups as followups_api
@@ -33,6 +32,7 @@ from .api import payouts as payouts_api
 from .api import performance as performance_api
 from .api import price_checks as price_checks_api
 from .api import units as units_api
+from .api import users as users_api
 from .api import visits as visits_api
 from .db import get_conn, get_cp_conn
 
@@ -105,7 +105,7 @@ def create_app() -> Flask:
     app.register_blueprint(performance_api.bp)
     app.register_blueprint(price_checks_api.bp)
     app.register_blueprint(logs_api.bp)
-    app.register_blueprint(team_api.bp)
+    app.register_blueprint(users_api.bp)
     direct.register(app)
     cp.register(app)
 

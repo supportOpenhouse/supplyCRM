@@ -17,7 +17,6 @@ from backend.tests.test_units import rec
 from backend.tests.throwaway import one, seed
 
 throwaway.use()
-config.MEMBERS_READ_ONLY = ""    # the rules under the view-only switch (that one: test_access)
 app = create_app()
 client = app.test_client()
 KEY = "test-key"
@@ -47,9 +46,9 @@ def setup():
     config.TMD_API_URL, config.TMD_SUPPLY_KEY = "https://tmd.test/", KEY
     config.GOOGLE_SERVICE_ACCOUNT_JSON = '{"client_email": "sa@x.iam", "private_key": "k"}'
     gmail_thread._tokens.clear()
-    for e, n, role in (("asha@openhouse.in", "Asha K", "commenter"), ("view@openhouse.in", "View V", "viewer"), ("lead@openhouse.in", "Lead L", "manager")):
-        seed_forms_user(e, name=n)
-        seed("props", "dashboard_users", email=e, name=n, role=role)
+    seed_forms_user("asha@openhouse.in", name="Asha K", supplycrm_access={"tracker": "full"})
+    seed_forms_user("view@openhouse.in", name="View V", supplycrm_access={"tracker": "read"})
+    seed_forms_user("lead@openhouse.in", name="Lead L", is_manager=True, supplycrm_access={"tracker": "full"})
     seed_forms_user("Token.Req@openhouse.in", name="Tok R")
     seed_forms_user("gone@openhouse.in", name="Gone G", active=False)
     flats = []
@@ -176,7 +175,7 @@ def test_started_log_failure_means_no_ticket():
 def test_who_may_upload():
     setup()
     r = client.post("/api/boxes/F3/seller-app/upload", json={"slot": "sale_deed", "file_name": "a.pdf"}, headers=H("view@openhouse.in"))
-    assert r.status_code == 403 and r.get_json()["error"] == "Viewers cannot make edits", r.get_json()
+    assert r.status_code == 403 and r.get_json()["error"] == config.READ_ONLY_TEXT, r.get_json()
     r = client.post("/api/boxes/F2/seller-app/upload", json={"slot": "sale_deed", "file_name": "a.pdf"}, headers=H("asha@openhouse.in"))
     assert r.status_code == 403
     assert logs("F3") == [] and logs("F2") == []
@@ -221,7 +220,7 @@ def test_seller_app_get_and_kyc():
         assert len(calls) == n
         assert client.get("/api/boxes/F1/seller-app/kyc/0", headers=H("asha@openhouse.in")).status_code == 404 and len(calls) == n
         tmd_supply.requests.get = lambda *a, **k: Resp(200, {"summary": "ok"})
-        assert client.get("/api/boxes/F3/seller-app", headers=H("view@openhouse.in")).get_json()["can_upload"] is False
+        assert client.get("/api/boxes/F3/seller-app", headers=H("view@openhouse.in")).get_json()["can_upload"] is True      # on Read: drawn, greyed; the upload itself is a 403
     finally:
         tmd_supply.requests.get = real
     assert logs() == []                                                                               # a KYC open writes nothing

@@ -27,8 +27,9 @@ These cover the cron only. The screens' own job calls (Pipeline's supply-sync, T
 | `POST /api/tickets`, `.../reply`, `.../close`, `.../reopen` | tickets did **not** move to Supply CRM |
 | `POST /api/dialer/...` | the dialer did **not** move (it has its own switch, below) |
 | `POST /api/live-calls/...` | Live Calls did **not** move |
+| `POST /api/users`, `PATCH /api/users/<id>`, `POST /api/users/recompute-societies` | user accounts did **not** move: Supply CRM's Lead areas page edits only areas and managers |
 
-`GET`, `HEAD`, `OPTIONS` are never blocked. So it blocks: add / edit / assign / bulk / notes / unarchive / society fix, CP match scan, supply-sync, assign-missing, visits schedule / reschedule / cancel, users, presets, AI-call convert, click-to-call, call sync, incoming-call acknowledge. A new write route added later is blocked too unless it is put on the list.
+`GET`, `HEAD`, `OPTIONS` are never blocked. So it blocks: add / edit / assign / bulk / notes / unarchive / society fix, CP match scan, supply-sync, assign-missing, visits schedule / reschedule / cancel, presets, AI-call convert, click-to-call, call sync, incoming-call acknowledge. A new write route added later is blocked too unless it is put on the list.
 
 **3. Dialer: no code change.** `EDITS_MOVED` does not touch the dialer or Live Calls. Direct already has `DIALER_ENABLED` (web service, default `1`, read at startup by `services/dialer.py`): set `DIALER_ENABLED=0` whenever you want dialling off. It is not part of the swap.
 
@@ -52,7 +53,7 @@ Supply CRM tells you the day. Set only what that day names, and only after Suppl
 | Last, a weekday morning, after days 1–5 and after the outside callers (Bonvoice webhook, calling-console, Apps Scripts) point at Supply CRM | web `direct-inventory-portal` | `EDITS_MOVED=1`, redeploy | sign-in and lists work; saving a note answers "This moved to Supply CRM"; a ticket reply still works |
 
 - One per day, in this order. The check column is how you know it took effect.
-- After all five say `skipped`, the cron may be suspended. **Keep the web service running** (tickets, the dialer, Live Calls).
+- After all five say `skipped`, the cron may be suspended. **Keep the web service running** (tickets, the dialer, Live Calls, Users).
 - `DIALER_ENABLED` is not part of the swap: leave it as it is.
 
 ## Roll back

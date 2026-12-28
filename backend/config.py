@@ -34,10 +34,13 @@ ALLOWED_EMAIL_DOMAIN  = os.environ.get("ALLOWED_EMAIL_DOMAIN", "openhouse.in")
 # Never set it on Render. The endpoint also refuses non-loopback callers.
 DEV_LOGIN_EMAIL       = os.environ.get("DEV_LOGIN_EMAIL", "").strip().lower()
 
-# RMs and managers may look but not change anything for now (user, Dec 28 2026); this is the text they get. "" = their Tracker edits are on again.
-MEMBERS_READ_ONLY     = "READ ONLY FOR YOU AS OF NOW"
-# The Direct Inventory section (its pages and /api/direct) is for admins only for now (user, Dec 28 2026). False = Direct's own roles again.
-DIRECT_ADMINS_ONLY    = True
+# The answer to a change on a page the person may only read (services/access.level).
+READ_ONLY_TEXT        = "READ ONLY FOR YOU AS OF NOW"
+# Super admins (user, Dec 28 2026): may "view as" anyone, on prod too: the whole app as that person sees it, read only. Lower case.
+SUPER_ADMINS          = frozenset({"sahaj.dureja@openhouse.in"})
+# May approve a token or send it back here (user, Dec 28 2026): super admins, and Rahool. Emails, lower case. The old Tracker has its own list.
+TOKEN_APPROVERS       = SUPER_ADMINS | {"rahool@openhouse.in"}
+VIEWING_READ_ONLY     = "VIEWING AS SOMEONE ELSE: READ ONLY"
 
 # Analytics results are cached in-process this long (leadership reads them weekly).
 ANALYTICS_TTL_HOURS   = float(os.environ.get("ANALYTICS_TTL_HOURS", "6") or 6)

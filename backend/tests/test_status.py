@@ -5,14 +5,13 @@ from backend.api import status as status_api, units as api_units
 from backend.app import create_app
 from backend.services import cp_mirror, tracker
 from backend.tests import throwaway
-from backend.tests.test_people import seed_direct_user, seed_forms_user
+from backend.tests.test_people import seed_forms_user
 from backend.tests.test_tracker import flat_with
 from backend.tests.test_tracker_fields import H
 from backend.tests.test_units import rec
 from backend.tests.throwaway import one, seed
 
 throwaway.use()
-config.MEMBERS_READ_ONLY = ""    # the rules under the view-only switch (that one: test_access)
 app = create_app()
 client = app.test_client()
 LOCKED = "This lead is Cancelled Post Token — its stage is locked and cannot be changed."
@@ -21,10 +20,9 @@ CP_ID = "OHLGC0001"
 
 def setup():
     throwaway.use(); throwaway.reset()
-    for e, n, role in (("asha@openhouse.in", "Asha K", "commenter"), ("view@openhouse.in", "View V", "viewer"), ("admin@openhouse.in", "Boss B", "admin")):
-        seed_forms_user(e, name=n)
-        seed("props", "dashboard_users", email=e, name=n, role=role)
-    seed_direct_user("admin@openhouse.in", role="admin")
+    seed_forms_user("asha@openhouse.in", name="Asha K", supplycrm_access={"tracker": "full"})
+    seed_forms_user("view@openhouse.in", name="View V", supplycrm_access={"tracker": "read"})
+    seed_forms_user("admin@openhouse.in", name="Boss B", is_admin=True)
     flats = []
     for uid, legacy in (("F1", False), ("F2", False), ("LEGACY-1", True)):
         if not legacy:
@@ -92,7 +90,7 @@ def test_values_and_rights():
         assert r.status_code == 400, (bad, r.get_json())
     assert prop()["status_override"] == "" and not prop()["is_token_refunded"]
     r = put("view@openhouse.in", "F1", "Negotiation")
-    assert r.status_code == 403 and r.get_json()["error"] == "Viewers cannot make edits"
+    assert r.status_code == 403 and r.get_json()["error"] == config.READ_ONLY_TEXT
     assert put("admin@openhouse.in", "NOPE", "Negotiation").status_code == 404
     assert "Cancelled Post Token" not in tracker.MANUAL_STATUSES and len(tracker.MANUAL_STATUSES) == 9
     for s in tracker.MANUAL_STATUSES:

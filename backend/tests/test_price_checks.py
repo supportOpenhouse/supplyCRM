@@ -56,6 +56,36 @@ def test_access():
     assert got(manager, {"assigned_to": 3, "poc": "Cy"}) == ""
 
 
+def test_signed_in():
+    """Signed in here: an RM works on their own checks, a manager AND a top manager also manage their team's and the unassigned ones, an
+    admin does everything. The same top manager through a Tracker ticket still has them all (the Tracker's own rule)."""
+    from flask import Flask, g
+    from psycopg2.extras import Json
+    from backend.api import price_checks as api
+    from backend.services import people
+    from backend.tests import throwaway
+    from backend.tests.test_people import seed_direct_user, seed_forms_user
+    throwaway.use(); throwaway.reset()
+    team = {"managed_team": Json(["Bob  K"])}
+    ids = {k: seed_forms_user(f"{k}@openhouse.in", name=k, **cols)["id"] for k, cols in (
+        ("rm", {}), ("ex", team), ("mgr", {"is_manager": True, **team}), ("top", {"is_top_manager": True, **team}), ("ad", {"is_admin": True}))}
+    seed_direct_user("dm@openhouse.in", role="manager")                                      # no Forms row: nothing is theirs
+    checks = lambda k: [{"uid": "OWN", "assigned_to": ids.get(k, 0), "poc": k}, {"uid": "TEAM", "assigned_to": 98, "poc": "Bob K"},
+                        {"uid": "FREE", "assigned_to": None, "poc": None}, {"uid": "ELSE", "assigned_to": 99, "poc": "Cy"}]
+
+    def rights(k, role=None, **user):
+        with Flask("t").test_request_context():
+            g.user = {"email": f"{k}@openhouse.in", "role": role or "member", "opened": None, **user}
+            may = api._access()
+            return ["".join(x[0] for x, yes in may(c).items() if yes) for c in checks(k)]      # v, w, m
+    here = lambda k, role=None: rights(k, role, person=people.who(f"{k}@openhouse.in"))
+    assert here("rm") == here("ex") == ["vw", "", "", ""], (here("rm"), here("ex"))          # ex: a manager made an RM, list still stored
+    assert here("mgr") == here("top") == ["vw", "vwm", "vwm", ""], (here("mgr"), here("top"))
+    assert here("ad", "admin") == ["vwm"] * 4 and here("dm") == [""] * 4
+    assert rights("top", api.TRACKER) == ["vwm"] * 4 and rights("mgr", api.TRACKER) == ["vw", "vwm", "vwm", ""]
+    throwaway.reset()
+
+
 def test_ticket():
     def sign(key, body):
         b = base64.urlsafe_b64encode(json.dumps(body).encode()).decode().rstrip("=")
@@ -69,6 +99,7 @@ def test_ticket():
 if __name__ == "__main__":
     test_covered()
     test_access()
+    test_signed_in()
     test_ticket()
     test_plan()
     print("ok")

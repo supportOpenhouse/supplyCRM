@@ -3,16 +3,21 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { canOpen, useAuth } from '../contexts/AuthContext.jsx';
 import { useTheme } from '../contexts/ThemeContext.jsx';
 import BusyOverlay from './BusyOverlay.jsx';
+import ViewAs from './ViewAs.jsx';
+import { setViewAs, viewingAs } from '../api/client.js';
 import LoadingVeil from './LoadingVeil.jsx';
 import { isFestive } from '../utils/festive.js';
-import { IconHome, IconVisit, IconQualified, IconToken, IconUsers, IconTicketTag, IconTasks, IconMoney, IconReport, IconSun, IconMoon, IconMenu, IconLogout, IconChevron, IconPhone, IconLogs } from './icons.jsx';
+import { IconHome, IconVisit, IconQualified, IconToken, IconUsers, IconTicketTag, IconTasks, IconMoney, IconReport, IconSun, IconMoon, IconMenu, IconLogout, IconChevron, IconPhone, IconLogs, IconUser } from './icons.jsx';
 import * as Icons from './icons.jsx';
 import { DIRECT_PAGES, directTitle } from '../direct/pages.js';
 import { CP_PAGES, cpTitle } from '../cp/pages.js';
 import * as CpIcons from '../cp/components/icons.jsx';
 
-// Modules ported from Direct / CP portals get a nav entry + TITLES key here.
-const TITLES = { home: 'Home', units: 'Supply Tracker', visits: 'Visits', 'price-checks': 'Price checks', 'match-review': 'Match review', approvals: 'Approvals', payouts: 'CP payouts', partners: 'Channel partners', performance: 'Performance', analytics: 'Analytics', logs: 'Logs', team: 'Team', profile: 'My Profile' };
+// Modules ported from Direct / CP portals get a nav entry + TITLES key here. Also read by pages/Profile.jsx.
+export const TITLES = { home: 'Home', units: 'Supply Tracker', visits: 'Visits', 'price-checks': 'Price checks', 'match-review': 'Match review', approvals: 'Approvals', payouts: 'CP payouts', partners: 'Channel partners', performance: 'Performance', analytics: 'Analytics', logs: 'Logs', users: 'Users', profile: 'My Profile' };
+// Pages that cover every app: in the main sidebar, and in the Direct and CP tabs too, under that tab's address (/direct/logs, /cp/users),
+// so its sidebar stays. Routes: App.jsx.
+const SHARED = [{ to: '/logs', page: 'logs', label: 'Logs', Icon: IconLogs }, { to: '/users', page: 'users', label: 'Users', Icon: IconUser }];
 // The Direct Inventory section's sidebar entries (direct/pages.js). `mirror`: Direct flips its chat-bubble icon for the Call Log.
 const DIRECT_NAV = DIRECT_PAGES.filter((p) => p.nav).map(({ path, page, nav }) => {
   const Icon = Icons[nav.icon];
@@ -42,6 +47,7 @@ function AnimatedOutlet() {
 }
 
 export default function Layout() {
+  const [picking, setPicking] = useState(false);
   const { user, logout } = useAuth();
   const { theme, toggle } = useTheme();
   const nav = useNavigate();
@@ -49,7 +55,8 @@ export default function Layout() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('scrm_sidebar_collapsed') === '1');
   const seg = loc.pathname.split('/')[1] || '';
-  const title = seg === 'direct' ? directTitle(loc.pathname) : seg === 'cp' ? cpTitle(loc.pathname) : TITLES[seg] || 'Supply CRM';
+  const shared = SHARED.find((i) => loc.pathname === `/${seg}${i.to}`);      // a shared page shown in the Direct or CP tab
+  const title = shared ? shared.label : seg === 'direct' ? directTitle(loc.pathname) : seg === 'cp' ? cpTitle(loc.pathname) : TITLES[seg] || 'Supply CRM';
 
   function toggleCollapse() {
     setCollapsed((c) => { const n = !c; localStorage.setItem('scrm_sidebar_collapsed', n ? '1' : '0'); return n; });
@@ -76,6 +83,22 @@ export default function Layout() {
     );
   };
 
+  // Inventory: one entry per copied app, opening it in its own tab (only that app's pages in its sidebar, like the old apps),
+  // at the first of its pages the person may open; left out when there is none. A super admin's "view as" goes along (?view_as).
+  const firstOpen = (items) => items.find((i) => canOpen(user, i.page) && !(i.unless && canOpen(user, i.unless)));
+  const appTab = (label, items, Icon) => {
+    const first = firstOpen(items);
+    const v = viewingAs();
+    return first && (
+      <a key={label} href={first.to + (v ? `?view_as=${encodeURIComponent(v)}` : '')} target="_blank" rel="noopener" className="nav-item"
+        title={collapsed ? label : undefined}>
+        <span className="nav-ic"><Icon /></span>
+        <span className="nav-label">{label}</span>
+      </a>
+    );
+  };
+  const apps = [appTab('CP Inventory', CP_NAV, CpIcons.IconBoard), appTab('Direct Inventory', DIRECT_NAV, IconHome)].filter(Boolean);
+
   return (
     <div className={`app-shell ${collapsed ? 'collapsed' : ''}`}>
       <aside className={`sidebar ${mobileOpen ? 'open' : ''}`}>
@@ -93,6 +116,7 @@ export default function Layout() {
         </button>
 
         <nav className="sidebar-nav">
+          {seg === 'direct' ? section('Direct Inventory', DIRECT_NAV) : seg === 'cp' ? section('CP Inventory', CP_NAV) : (<>
           {section('Work', [
             { to: '/home', page: 'home', label: 'Home', Icon: IconHome },
             { to: '/units', page: 'units', label: 'Supply Tracker', Icon: IconTicketTag },
@@ -108,11 +132,11 @@ export default function Layout() {
             { to: '/performance', page: 'performance', label: 'Performance', Icon: IconTasks },
             { to: '/partners', page: 'partners', label: 'Channel partners', Icon: IconUsers },
             { to: '/analytics', page: 'analytics', label: 'Analytics', Icon: IconReport },
-            { to: '/logs', page: 'logs', label: 'Logs', Icon: IconLogs },
-            { to: '/team', page: 'team', label: 'Team', Icon: IconUsers },
+            ...SHARED,
           ])}
-          {section('Direct Inventory', DIRECT_NAV)}
-          {section('CP Inventory', CP_NAV)}
+          {apps.length > 0 && (<><div className="sidebar-section-label">Inventory</div>{apps}</>)}
+          </>)}
+          {(seg === 'direct' || seg === 'cp') && section('All apps', SHARED.map((i) => ({ ...i, to: `/${seg}${i.to}` })))}
         </nav>
 
         <div className="sidebar-foot">
@@ -120,14 +144,21 @@ export default function Layout() {
             <span className="avatar">{initials(user?.name, user?.email)}</span>
             <div className="su-text">
               <div className="su-name">{user?.name || user?.email}</div>
-              <div className="su-role">{user?.role}</div>
+              <div className="su-role">{user?.super_admin && !user.viewing_as ? 'super admin' : user?.role}</div>
             </div>
           </button>
+          {user?.super_admin && <button type="button" className="icon-btn" onClick={() => setPicking(true)} title="View as someone else" aria-label="View as"><IconUser /></button>}
         </div>
       </aside>
 
       {mobileOpen && <div className="modal-backdrop" style={{ zIndex: 400 }} onClick={() => setMobileOpen(false)} />}
       <div className="main-col">
+        {user?.viewing_as && (
+          <div className="banner view-as-bar">
+            Viewing as {user.name} ({user.email}): read only
+            <button type="button" className="btn-link" onClick={() => setViewAs('')}>Back to me</button>
+          </div>
+        )}
         <header className="topbar">
           <button className="icon-btn topbar-menu" onClick={() => setMobileOpen(true)} aria-label="Menu"><IconMenu /></button>
           <h1>{title}{isFestive() && <img className="festive-diya" src="/festive/diya.png" alt="" aria-hidden="true" />}</h1>
@@ -151,6 +182,7 @@ export default function Layout() {
         <LoadingVeil />
       </div>
       <BusyOverlay />
+      {picking && <ViewAs onClose={() => setPicking(false)} />}
     </div>
   );
 }

@@ -8,16 +8,15 @@ from backend.api import auth, units as api_units
 from backend.app import create_app
 from backend.services import tracker
 from backend.tests import throwaway
-from backend.tests.test_people import seed_direct_user, seed_forms_user
+from backend.tests.test_people import seed_forms_user
 from backend.tests.test_tracker import flat_with
 from backend.tests.test_units import rec
 from backend.tests.throwaway import one, seed
 
 throwaway.use()
-config.MEMBERS_READ_ONLY = ""    # the rules under the view-only switch (that one: test_access)
 app = create_app()
 client = app.test_client()
-VIEW, COMM, MGR = "Viewers cannot make edits", "Commenters can only edit comments and status", "Managers can edit comments, status, and POC only"
+READ, COMM, MGR = config.READ_ONLY_TEXT, "Commenters can only edit comments and status", "Managers can edit comments, status, and POC only"
 OFFER, SCORE = "Only admins can edit offer price", "Only Rahool can edit Property Score / Price Score"
 VALUES = {"assigned_by": "NEW POC", "is_high_priority": True, "pricing_comments": "cheap", "offer_price": "95", "supply_dash_brokerage": "1%",
           "property_score": "7", "price_score": "8"}
@@ -29,15 +28,12 @@ def H(email):
 
 def setup():
     throwaway.use(); throwaway.reset()
-    for e, n, role in (("asha@openhouse.in", "Asha K", "commenter"), ("lead@openhouse.in", "Lead L", "manager"), ("view@openhouse.in", "View V", "viewer"),
-                       ("rahool@openhouse.in", "Rahool R", "commenter"), ("admin@openhouse.in", "Boss B", "admin")):
-        seed_forms_user(e, name=n)
-        seed("props", "dashboard_users", email=e, name=n, role=role)
-    seed_direct_user("admin@openhouse.in", role="admin")
-    seed("props", "dashboard_users", email="x.y2@openhouse.in", name="  ", role="commenter")
-    seed_forms_user("dn@openhouse.in", name="Dee Forms")
-    seed("props", "dashboard_users", email="dn@openhouse.in", name="Dee Dash", role="commenter")      # Forms name differs: Forms name is offered
-    seed("props", "dashboard_users", email="z@openhouse.in", name="Zed", role="viewer")
+    full = {"supplycrm_access": {"tracker": "full"}}
+    seed_forms_user("asha@openhouse.in", name="Asha K", **full)
+    seed_forms_user("lead@openhouse.in", name="Lead L", is_manager=True, **full)
+    seed_forms_user("view@openhouse.in", name="View V", supplycrm_access={"tracker": "read"})
+    seed_forms_user("rahool@openhouse.in", name="Rahool R", **full)
+    seed_forms_user("admin@openhouse.in", name="Boss B", is_admin=True)
     flats = []
     for uid, owner, legacy in (("F1", "Asha K", False), ("F2", "Someone Else", False), ("F6", "Lead L", False), ("F7", "Rahool R", False), ("F8", "Boss B", False),
                                ("LEGACY-1", "Asha K", True)):
@@ -106,13 +102,13 @@ def test_permission_matrix():
     who = {"viewer": ("view@openhouse.in", "F1"), "commenter": ("asha@openhouse.in", "F1"), "manager": ("lead@openhouse.in", "F6"),
            "admin": ("admin@openhouse.in", "F1"), "rahool": ("rahool@openhouse.in", "F7")}
     want = {
-        "assigned_by": {"viewer": VIEW, "commenter": COMM, "manager": None, "admin": None, "rahool": COMM},
-        "is_high_priority": {"viewer": VIEW, "commenter": COMM, "manager": MGR, "admin": None, "rahool": COMM},
-        "pricing_comments": {"viewer": VIEW, "commenter": None, "manager": None, "admin": None, "rahool": None},
-        "offer_price": {"viewer": VIEW, "commenter": OFFER, "manager": OFFER, "admin": None, "rahool": OFFER},
-        "supply_dash_brokerage": {"viewer": VIEW, "commenter": None, "manager": None, "admin": None, "rahool": None},
-        "property_score": {"viewer": VIEW, "commenter": SCORE, "manager": SCORE, "admin": SCORE, "rahool": None},
-        "price_score": {"viewer": VIEW, "commenter": SCORE, "manager": SCORE, "admin": SCORE, "rahool": None},
+        "assigned_by": {"viewer": READ, "commenter": COMM, "manager": None, "admin": None, "rahool": COMM},
+        "is_high_priority": {"viewer": READ, "commenter": COMM, "manager": MGR, "admin": None, "rahool": COMM},
+        "pricing_comments": {"viewer": READ, "commenter": None, "manager": None, "admin": None, "rahool": None},
+        "offer_price": {"viewer": READ, "commenter": OFFER, "manager": OFFER, "admin": None, "rahool": OFFER},
+        "supply_dash_brokerage": {"viewer": READ, "commenter": None, "manager": None, "admin": None, "rahool": None},
+        "property_score": {"viewer": READ, "commenter": SCORE, "manager": SCORE, "admin": SCORE, "rahool": None},
+        "price_score": {"viewer": READ, "commenter": SCORE, "manager": SCORE, "admin": SCORE, "rahool": None},
     }
     for field, by in want.items():
         for name, expected in by.items():
@@ -122,12 +118,11 @@ def test_permission_matrix():
                 assert r.status_code == 200, (field, name, r.get_json())
             else:
                 assert r.status_code == 403 and r.get_json()["error"] == expected, (field, name, r.status_code, r.get_json())
-    # the viewer is checked before scope; the viewer's flat F1 is outside his scope too
+    # the page's level is checked before scope; F1 is outside the viewer's scope too
     assert put("asha@openhouse.in", "F2", "pricing_comments", "x").status_code == 403           # out of scope
     assert not row("F2")["pricing_comments"]
     r = put("admin@openhouse.in", "F1", "poc_comments", "x")                                    # not ported
     assert r.status_code == 400 and r.get_json()["error"] == "Invalid field: poc_comments"
-    assert put("view@openhouse.in", "F1", "nonsense", "x").status_code == 400                   # unknown field beats the viewer check
     assert put("admin@openhouse.in", "NOPE", "offer_price", "1").status_code == 404
     assert client.put("/api/tracker/F1/offer_price", json={"value": ["x"]}, headers=H("admin@openhouse.in")).status_code == 400
 
@@ -179,8 +174,16 @@ def test_get_and_poc_options():
     assert g["can"]["assigned_by"] and g["can"]["is_high_priority"] and g["can"]["offer_price"] and not g["can"]["property_score"]
     assert client.get("/api/tracker/F2", headers=H("asha@openhouse.in")).status_code == 403
     assert client.get("/api/tracker/NOPE", headers=H("asha@openhouse.in")).status_code == 404
+    # who can be POC: every active Forms user who isn't an admin, by the name flats are matched on, whatever the Tracker's list says
+    seed_forms_user("sup@openhouse.in", name="Super S", is_super=True)
+    seed_forms_user("gone@openhouse.in", name="Gone G", active=False)
+    seed_forms_user("null@openhouse.in", name="Null N", active=None)
+    seed_forms_user("blank@openhouse.in", name="  ")
+    seed_forms_user("dn@openhouse.in", name=" dee Forms ")
+    seed("props", "dashboard_users", email="dn@openhouse.in", name="Dee Dash", role="viewer")
+    seed("props", "dashboard_users", email="z@openhouse.in", name="Zed", role="commenter")
     r = client.get("/api/tracker/poc-options", headers=H("admin@openhouse.in"))
-    assert r.status_code == 200 and r.get_json() == ["Asha K", "Dee Forms", "Lead L", "Rahool R", "X Y"], r.get_json()   # commenters + managers, nameFromEmail for a blank name
+    assert r.status_code == 200 and r.get_json() == ["Asha K", "dee Forms", "Lead L", "Rahool R", "View V"], r.get_json()
     assert client.get("/api/tracker/poc-options", headers=H("lead@openhouse.in")).status_code == 200
     r = client.get("/api/tracker/poc-options", headers=H("asha@openhouse.in"))
     assert r.status_code == 403 and r.get_json()["error"] == "Access denied"

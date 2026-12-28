@@ -3,8 +3,9 @@
 # OUR sign-in's token is a CP staff session built from the live CP row (_staff_user); a CP-signed token (a partner or
 # "view as CP" session) is accepted only when CP_PARTNER_API=1. In require_auth, the relay-as-partner path
 # (_relay_user_or_none) is taken only when CP_PARTNER_API=1, too. The relay checks themselves are CP's own.
-# The user's "view only for RMs and managers" rule (config.MEMBERS_READ_ONLY, as our require_auth) covers OUR sign-in here:
-# a write by anyone but a Supply CRM admin (people.is_admin) answers 403 with its text. CP-signed tokens and relay are CP's.
+# OUR sign-in also needs the person's level on CP Inventory (services/access.granted): none = 403, "read" = GET only, "full" =
+# writes too, then CP's own role rules. A Supply CRM admin is an admin here whatever their CP row, and may only look without
+# one. CP-signed tokens and relay are CP's.
 
 import hmac
 import logging
@@ -15,7 +16,8 @@ import jwt
 from flask import g, jsonify, request
 
 from .. import config as scrm_config
-from ..api.auth import bearer_email
+from ..api.auth import READS, bearer_email
+from ..services.access import granted
 from ..services.people import cp_user, is_admin, who
 from .config import Config
 from .db import get_app_conn, put_app_conn
@@ -117,14 +119,20 @@ def _is_force_logged_out(payload: dict) -> bool:
     return iat_dt < fl_at
 
 
-def _staff_user(email: str) -> dict | None:
-    """Supply CRM: g.user for OUR sign-in's `email`, the payload CP's own staff login signs (routes/auth_routes.py:
+NO_ROW = "To make changes here, your email needs a row in CP Inventory"
+
+
+def _staff_user(person: dict) -> dict | None:
+    """Supply CRM: g.user for OUR sign-in's person (people.who), the payload CP's own staff login signs (routes/auth_routes.py:
     _generate_rm_token for an rms row, generate_token for an admin channel_partner), from the live row (people.cp_user).
-    iat / exp as that login would set them now. None = no active CP staff row."""
-    row = cp_user(email)
-    if not row:
+    iat / exp as that login would set them now. None = no active CP staff row.
+    A Supply CRM admin without an admin row there is an admin all the same, in every city: under their rm_id, or with no id."""
+    row, admin = cp_user(person["email"]), is_admin(person)
+    if not row and not admin:
         return None
-    if row["kind"] == "rm":
+    if not row:
+        payload = {"cp_code": None, "phone": None}
+    elif row["kind"] == "rm":
         payload = {
             "rm_id": row["id"],
             "cp_code": f"RM{row['id']:04d}",
@@ -145,10 +153,25 @@ def _staff_user(email: str) -> dict | None:
             "role": row.get("role") or "cp",
             "city": row.get("city"),
         }
+    if admin and "cp_id" not in payload:
+        payload.update(cp_id=None, is_admin=True, role="admin", city=None, name=person["name"])
     now = datetime.now(timezone.utc)
     payload["iat"] = int(now.timestamp())
     payload["exp"] = int((now + timedelta(hours=expiry_hours_for_role(payload["role"]))).timestamp())
     return payload
+
+
+def _own_row_answer(person: dict, user: dict) -> dict | None:
+    """Supply CRM: CP's answer to the two reads that look the caller up by their own row, for an admin who has no admin row
+    there: /me (by an rm_id it would say "RM"; with no id, 404) and the filter presets (with no id, 400)."""
+    if user["role"] != "admin" or user["cp_id"]:
+        return None
+    if request.endpoint == "cp_auth_routes.me":
+        return {"user": {"id": person["email"], "cp_code": user["cp_code"], "name": user["name"], "phone": user["phone"],
+                         "company": "Openhouse", "city": None, "isAdmin": True, "role": "admin", "microMarkets": []}}
+    if request.endpoint == "cp_filter_presets.get_presets" and not user.get("rm_id"):
+        return {"presets": [None, None, None], "sequence": [1, 2, 3], "priority": None}
+    return None
 
 
 def _decode_or_reject(token: str):
@@ -156,21 +179,28 @@ def _decode_or_reject(token: str):
     Centralises the JWT-decode + force-logout check so require_auth and
     require_staff don't drift apart.
 
-    Supply CRM: a Bearer token of OUR sign-in (bearer_email) is CP staff, read from the live CP row; no active CP
-    staff row = 403. While MEMBERS_READ_ONLY is set, a write (not GET / HEAD / OPTIONS) by anyone but a Supply CRM admin =
-    403 with its text, as our require_auth. Any other token is CP's own (a partner / "view as CP" session): refused as an
-    invalid token unless CP_PARTNER_API=1, then decoded as CP does.
+    Supply CRM: a Bearer token of OUR sign-in (bearer_email) is CP staff, read from the live CP row, on the person's level
+    (access.granted): no level or no active CP staff row = 403; a write (not GET / HEAD / OPTIONS) on "read", or by an admin
+    without a row = 403. Any other token is CP's own (a partner / "view as CP" session): refused as an invalid token unless
+    CP_PARTNER_API=1, then decoded as CP does.
     """
     if request.headers.get("Authorization", "").startswith("Bearer "):
-        email, _ = bearer_email()
+        email, refused = bearer_email()
+        if refused and refused[1] == 403:   # a "view as" refusal: answer it (falling through would be CP's own 401)
+            return None, (refused[0].get_json(), 403)
         if email:
-            user = _staff_user(email)
+            person = who(email)
+            level = person and granted(person, "cp")
+            user = _staff_user(person) if level else None
             if not user:
                 return None, ({"error": "No CP Inventory access"}, 403)
-            if scrm_config.MEMBERS_READ_ONLY and request.method not in ("GET", "HEAD", "OPTIONS") \
-                    and not is_admin(who(email)):
-                return None, ({"error": scrm_config.MEMBERS_READ_ONLY}, 403)
-            return user, None
+            if request.method not in READS:
+                if level != "full":
+                    return None, ({"error": scrm_config.READ_ONLY_TEXT}, 403)
+                if not (user.get("cp_id") or user.get("rm_id")):
+                    return None, ({"error": NO_ROW}, 403)
+            answer = _own_row_answer(person, user)
+            return (None, (answer, 200)) if answer else (user, None)
     if not Config.CP_PARTNER_API:
         return None, ({"error": "Invalid token"}, 401)
     try:

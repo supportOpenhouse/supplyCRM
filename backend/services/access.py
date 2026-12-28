@@ -1,4 +1,8 @@
-"""Which pages a person may open (can) and which flats they see (sees). Reads people.who's dict; the only query is the CP team.
+"""What a person may open and change (level) and which flats they see (sees). Reads people.who's dict; the only query is the CP team.
+
+A page's level is None (hidden), "read" or "full" (may also save, through that page's own rules). Admins have everything. Everyone
+else has what their Forms row's supplycrm_access gives them per SETTING, set by an admin; never set = DEFAULTS. Direct's and CP's
+pages also need the person's own row in that section, because the copied code there runs as that row.
 
 A flat is seen when ANY of the person's sections finds one of its records (an admin sees everything):
   Direct  their Direct id is in the lead's assigned_rm_ids, or they are a Direct manager of the lead's city
@@ -7,6 +11,7 @@ A flat is seen when ANY of the person's sections finds one of its records (an ad
           (listing RM, else the partner's RM) is them or anyone below them in rms.manager_ids: CP's _scoped_city_filter.
   Forms   the record's assigned_by EQUALS their Forms name or a name in their managed_team (trimmed, case as stored),
           or its field_exec equals a name in their managed_team (as in the Tracker: the team's visits, not their own).
+          Only a manager (or an admin) has a team: forms_team.
           Someone in the Tracker without a Forms row is matched on their name.
 """
 from __future__ import annotations
@@ -15,44 +20,88 @@ from .. import config
 from ..db import get_cp_conn
 from . import people
 
-EVERYONE, MANAGERS, ADMINS = "everyone", "managers", "admins"
-PAGES: dict[str, set[str]] = {
-    **{p: {EVERYONE} for p in ("home", "units", "visits", "price_checks")},
-    "performance": {MANAGERS},
-    **{p: {ADMINS} for p in ("analytics", "approvals", "payouts", "partners", "match_review", "logs", "team")},
-    # Direct's screens: "direct:any" = has a Direct row, "direct:<role>" = that role there. Our admins are Direct's.
-    # While config.DIRECT_ADMINS_ONLY is on, only admins get any of them (can).
-    **{f"direct_{p}": {"direct:any"} for p in ("home", "leads", "qualified", "follow_ups", "visits", "pipeline", "rejected", "my_report", "profile")},
-    "direct_call_log": {"direct:rm", "direct:manager"},
-    "direct_report": {"direct:manager"},
-    **{f"direct_{p}": {ADMINS} for p in ("track_tasks", "users", "ai_calls")},
-    # CP's screens: "cp:staff" = has a CP staff row (people.cp_user: rms, or an admin channel_partner). Our admins are NOT
-    # CP's: CP's own rule is that only CP staff use CP.
-    "cp_submissions": {"cp:staff"},
+# Direct's screens and the Direct roles that open each, as in Direct. None = any Direct row.
+DIRECT: dict[str, set[str] | None] = {
+    **{f"direct_{p}": None for p in ("home", "leads", "qualified", "follow_ups", "visits", "pipeline", "rejected", "my_report", "profile")},
+    "direct_call_log": {"rm", "manager", "admin"},
+    "direct_report": {"manager", "admin"},
+    **{f"direct_{p}": {"admin"} for p in ("track_tasks", "users", "ai_calls")},
 }
+
+
+def _setting(label: str, *pages: str, max: str = "full") -> dict:
+    return {"label": label, "pages": pages, "max": max}
+
+
+# What an admin sets per person, in the Users page's order. max = the most that can be given: a match decision merges
+# flats for everyone (user, Dec 28). The Users page and its teams are never a setting: admins only.
+SETTINGS: dict[str, dict] = {
+    "tracker": _setting("Supply Tracker", "units", "visits", "price_checks", "performance"),
+    "direct": _setting("Direct Inventory", *DIRECT),
+    "cp": _setting("CP Inventory", "cp_submissions"),
+    "match_review": _setting("Match review", "match_review", max="read"),
+    "approvals": _setting("Approvals", "approvals"),
+    "payouts": _setting("CP payouts", "payouts"),
+    "partners": _setting("Channel partners", "partners"),
+    "analytics": _setting("Analytics", "analytics"),
+    "logs": _setting("Logs", "logs"),
+}
+DEFAULTS = {"tracker": "read", "cp": "read"}
+_SETTING_OF = {page: key for key, s in SETTINGS.items() for page in s["pages"]}
+PAGES = ("home", *_SETTING_OF, "users")        # home: everyone; users: admins. Neither is a setting.
 
 TEAM_SQL = """WITH RECURSIVE team(id) AS (SELECT id FROM rms WHERE id = %s
               UNION SELECT r.id FROM rms r JOIN team t ON t.id = ANY(r.manager_ids)) SELECT id FROM team"""
 
 
 def is_manager(p: dict) -> bool:
-    d, f, t, cp = p["direct"], p["forms"], p["tracker"], p["cp"]
-    return bool(d and d["role"] == "manager" or f and (f["is_manager"] or f["is_top_manager"]) or t and t["role"] == "manager"
-                or cp and cp["kind"] == "rm" and cp["role"] == "manager")
+    """A manager in Forms. A manager's role in Direct, CP or the Tracker doesn't count: the team comes from Forms' managed_team."""
+    f = p["forms"]
+    return bool(f and (f["is_manager"] or f["is_top_manager"]))
+
+
+def granted(p: dict, setting: str) -> str | None:
+    """None, "read" or "full" on a setting, before the row a section needs (level)."""
+    if people.is_admin(p):
+        return "full"
+    f = p["forms"]
+    given = DEFAULTS if f is None or f["access"] is None else f["access"]
+    return {"read": "read", "full": SETTINGS[setting]["max"]}.get(given.get(setting))      # anything else stored = hidden
+
+
+def level(p: dict, page: str) -> str | None:
+    """None = may not open the page, "read" = may open it, "full" = may also save on it."""
+    admin = people.is_admin(p)
+    if page == "home":
+        return "read"
+    if page == "users":         # admins look; saving is for Forms' super users, Forms' own rule
+        return ("full" if p["forms"]["is_super"] or p["email"] in config.SUPER_ADMINS else "read") if admin else None
+    setting = _SETTING_OF[page]
+    if setting in ("direct", "cp"):
+        row = p[setting]
+        if admin:               # with no row there they only look: a save needs a row to be saved under
+            return "full" if row else "read"
+        if not row or DIRECT.get(page) and row["role"] not in DIRECT[page]:
+            return None
+    return granted(p, setting)
+
+
+def approves_tokens(p: dict) -> bool:
+    """May decide on token requests (config.TOKEN_APPROVERS). They also need Approvals = Full, which every admin has."""
+    return p["email"] in config.TOKEN_APPROVERS
 
 
 def can(p: dict, page: str) -> bool:
-    who, d = PAGES[page], p["direct"]
-    if config.DIRECT_ADMINS_ONLY and page.startswith("direct_"):
-        return people.is_admin(p)
-    if "cp:staff" in who:
-        return bool(p["cp"])
-    return bool(people.is_admin(p) or EVERYONE in who or MANAGERS in who and is_manager(p)
-                or d and who & {"direct:any", f"direct:{d['role']}"})
+    return level(p, page) is not None
+
+
+def levels(p: dict) -> dict[str, str]:
+    """{page: level} for every page they may open."""
+    return {k: at for k in PAGES if (at := level(p, k))}
 
 
 def pages(p: dict) -> list[str]:
-    return sorted(k for k in PAGES if can(p, k))
+    return sorted(levels(p))
 
 
 def cp_team(p: dict) -> set[int]:
@@ -72,8 +121,11 @@ def cp_team(p: dict) -> set[int]:
 
 
 def forms_team(p: dict) -> set[str]:
-    """The names in their Forms managed_team."""
-    return {n.strip() for n in ((p["forms"] or {}).get("managed_team") or []) if n and n.strip()}
+    """The names in a Forms manager's or an admin's managed_team. Nobody else has a team: the list stays stored when a manager
+    is made an RM, and must stop counting at once."""
+    if not (is_manager(p) or people.is_admin(p)):
+        return set()
+    return {n.strip() for n in p["forms"]["managed_team"] or [] if n and n.strip()}
 
 
 def forms_names(p: dict) -> set[str]:
@@ -115,8 +167,10 @@ def _seer(p: dict, team: set[int] | None):
 
 
 def visible(p: dict, flats: list[dict]) -> list[dict]:
-    """The flats `p` sees; the same list object for an admin."""
+    """The flats `p` sees; the same list object for an admin. None without the Supply Tracker setting: Home would show them too."""
     if people.is_admin(p):
         return flats
+    if not granted(p, "tracker"):
+        return []
     see = _seer(p, None)
     return [u for u in flats if see(u)]

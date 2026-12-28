@@ -29,6 +29,38 @@ def test():
     m = p.report(units, date(2026, 12, 1), TODAY, True, {"A"})
     assert {x["name"] for x in m["people"]} == {"B", "C"} and (m["total"], m["places"]) == (r["total"], r["places"])
     assert p.report([], date(2026, 12, 1), TODAY, True, set())["total"]["tokens"] == [0, 0]
+    # Someone's names: only their records and flats count, in the totals, the places and the people.
+    own = p.report(units, date(2026, 12, 1), TODAY, True, set(), {"B", "C"})
+    assert own["total"] == {"name": "Total", "visits": [0, 1], "tokens": [0, 0], "signed": [1, 0], "value": [0, 0]} and own["lag"] == [None, None]
+    assert [x["name"] for x in own["places"]] == ["Noida"] and {x["name"] for x in own["people"]} == {"B", "C"}
+
+
+def test_whose_numbers():
+    """An RM sees their own records, a manager their team's and their own, an admin all. Read from the API."""
+    from psycopg2.extras import Json
+    from backend.api import units as units_api
+    from backend.app import create_app
+    from backend.tests import throwaway
+    from backend.tests.test_people import seed_forms_user
+    throwaway.use(); throwaway.reset()
+    for i, (poc, fe) in enumerate((("Asha", None), ("Asha", None), ("Ravi", "Asha"), ("Lead", None), ("Other", "Ravi"), (None, None))):
+        throwaway.seed("props", "properties", uid=f"F{i}", city="Gurgaon", society_name="Soc", tower_no=f"T{i}", unit_no="1", assigned_by=poc, field_exec=fe,
+                       source="Direct", schedule_date=TODAY, schedule_submitted_at=at(12, 1), created_at=at(12, 1), visit_submitted_at=at(12, 2))
+    seed_forms_user("asha@openhouse.in", name="Asha")
+    seed_forms_user("lead@openhouse.in", name="Lead", is_manager=True, managed_team=Json(["Ravi", " Asha "]))
+    seed_forms_user("ad@openhouse.in", name="Ad", is_admin=True)
+    real, units_api._today = units_api._today, lambda: TODAY
+    p.managers.__self__.refresh()                      # Direct / CP managers' names: none here
+    units_api._flats.refresh()
+    try:
+        client = create_app().test_client()
+        for who, visits, people in (("asha", 2, {"Asha": 2}), ("lead", 4, {"Asha": 2, "Ravi": 1, "Lead": 1}), ("ad", 6, {"Asha": 2, "Ravi": 1, "Lead": 1, "Other": 1})):
+            r = client.get("/api/performance?month=2026-12", headers=throwaway.bearer(f"{who}@openhouse.in")).get_json()
+            assert r["total"]["visits"] == [visits, 0] and [(x["name"], x["visits"][0]) for x in r["places"]] == [("Gurgaon", visits)], (who, r)
+            assert {x["name"]: x["visits"][0] for x in r["people"]} == people == {x["name"]: x["open"] for x in r["people"]}, (who, r["people"])
+    finally:
+        units_api._today = real
+        throwaway.reset()
 
 
 def test_people_counts_equal_their_links():
@@ -52,5 +84,6 @@ def test_people_counts_equal_their_links():
 
 if __name__ == "__main__":
     test()
+    test_whose_numbers()
     test_people_counts_equal_their_links()
     print("ok")

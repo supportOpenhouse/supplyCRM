@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { IconClose } from '../components/icons.jsx';
 import PageState from '../components/PageState.jsx';
 import SlideText, { slideOnHover } from '../components/SlideText.jsx';
+import TokenDecision from '../components/TokenDecision.jsx';
 import Pager from '../components/units/Pager.jsx';
 import Toolbar, { useFilters } from '../components/units/Toolbar.jsx';
 import { Sources, Stage, flatName } from '../components/units/bits.jsx';
@@ -32,10 +33,10 @@ const money = (v) => (v == null || v === '' ? null : formatPrice(v));
 const Field = ({ label, children }) => <div className="field-row"><span className="field-lbl">{label}</span><span className="field-val"><SlideText>{children || '—'}</SlideText></span></div>;
 const Paper = ({ ok, children }) => <span className={`city-chip ${ok ? 'mr-strong' : 'un-warn'}`}>{children}</span>;
 
-function Request({ r, onClose: rawClose }) {
+function Request({ r, onClose: rawClose, onDecided }) {
   const { onClose, backdropClass } = useModalExit(rawClose);
   const t = r.terms;
-  const gap = variation(t.guaranteed_sale_price, r.oh_price);
+  const gap = t.guaranteed_sale_price ? variation(t.guaranteed_sale_price, r.oh_price) : null;
   return createPortal(
     <div className={backdropClass} onClick={onClose}>
     <div className="modal ap-modal" role="dialog" aria-modal="true" aria-label={`Token request, ${r.society} ${flatName(r)}`} onClick={(e) => e.stopPropagation()}>
@@ -72,6 +73,7 @@ function Request({ r, onClose: rawClose }) {
       {r.decision && (
         <div className="ap-decided"><strong>{QUEUE[r.decision][0]}</strong> by {person(r.decided_by)}, {formatDateShort(r.decided_at)}{r.remark && <div className="note-text">{r.remark}</div>}</div>
       )}
+      <TokenDecision key={r.decision} uid={r.uid} decision={r.decision} terms={t} onDone={onDecided} />
       <Link className="btn-link ap-open" to={`/units/${r.uid}`}>Open the unit page</Link>
     </div>
     </div>, document.body);
@@ -81,7 +83,7 @@ const COLS = [['Flat', null], ['Source', 140], ['Seller ask', 98, true], ['OH pr
 
 export default function Approvals() {
   const [params, set] = useFilters();
-  const { data, error } = useGet(`/api/approvals?${params}`);
+  const { data, error, reload } = useGet(`/api/approvals?${params}`);
   const [open, setOpen] = useState(null);
   const queue = params.get('queue') || 'waiting';
 
@@ -107,7 +109,7 @@ export default function Approvals() {
             <thead><tr>{COLS.map(([l, , right]) => <th key={l} className={`inv-th ${right ? 'inv-th-right' : ''}`}>{l}</th>)}</tr></thead>
             <tbody>
               {data.items.map((r) => {
-                const gap = variation(r.terms.guaranteed_sale_price, r.oh_price);
+                const gap = r.terms.guaranteed_sale_price ? variation(r.terms.guaranteed_sale_price, r.oh_price) : null;
                 return (
                   <tr key={r.uid} className="inv-row" tabIndex={0} onClick={() => setOpen(r.uid)} onKeyDown={(e) => { if (e.key === 'Enter') setOpen(r.uid); }}>
                     <td><SlideText className="inv-td-society">{r.society} · {flatName(r)}</SlideText><SlideText className="un-sub">{[r.uid, r.city, r.bhk && `${r.bhk} BHK`].filter(Boolean).join(' · ')}</SlideText></td>
@@ -125,7 +127,7 @@ export default function Approvals() {
           </table>
         </div>
       )}
-      {current && <Request key={current.uid} r={current} onClose={() => setOpen(null)} />}
+      {current && <Request key={current.uid} r={current} onClose={() => setOpen(null)} onDecided={reload} />}
     </>
   );
 }

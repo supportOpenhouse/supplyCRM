@@ -13,13 +13,15 @@ from backend.tests.throwaway import one, seed
 RAHOOL = "rahool@openhouse.in"
 
 
-def person(role=None, email="p@openhouse.in", direct=None, forms=None, name="Google Name"):
-    if forms is not None:
-        forms = {"id": 1, "is_admin": False, "is_manager": False, "is_top_manager": False, "managed_team": [], **forms}
-    return {"email": email, "name": name, "direct": direct, "tracker": {"role": role} if role else None, "forms": forms, "cp": None}
+FULL = {"access": {"tracker": "full"}}
+ROLES = {"commenter": FULL, "manager": {**FULL, "is_manager": True}, "admin": {"is_admin": True}}    # the Forms row that gives each
 
 
-ADMIN = {"id": 9, "role": "admin", "cities": []}
+def person(role=None, email="p@openhouse.in", direct=None, forms=None, name="Google Name", tracker=None):
+    if role or forms is not None:
+        forms = {"id": 1, "name": None, "is_admin": False, "is_super": False, "is_manager": False, "is_top_manager": False, "managed_team": [], "access": None,
+                 **ROLES[role or "commenter"], **(forms or {})}
+    return {"email": email, "name": name, "direct": direct, "tracker": tracker and {"role": tracker}, "forms": forms, "cp": None}
 
 
 def raises(exc, fn):
@@ -31,37 +33,39 @@ def raises(exc, fn):
 
 
 def test_role():
-    assert tracker.role(person()) == "viewer"
-    assert tracker.role(person("commenter")) == "commenter" and tracker.role(person("manager")) == "manager"
-    assert tracker.role(person(direct=ADMIN)) == "admin"                                  # Supply CRM admin = Tracker admin
-    assert tracker.role(person("commenter", direct=ADMIN)) == "admin"
-    assert tracker.role(person(direct={"id": 1, "role": "manager", "cities": []})) == "viewer"
+    assert [tracker.role(person(r)) for r in ("commenter", "manager", "admin")] == ["commenter", "manager", "admin"]
+    assert tracker.role(person("commenter", forms={"is_top_manager": True})) == "manager"
+    # the level doesn't change the role: on Read, require_page refuses the save and the screen still draws the controls, greyed
+    assert tracker.role(person("manager", forms={"access": {"tracker": "read"}})) == "manager" and tracker.role(person("commenter", forms={"access": None})) == "commenter"
+    assert tracker.role(person("admin", forms={"access": {}})) == "admin"
+    # neither the Tracker's own user list nor a Direct role gives rights here
+    for t in ("admin", "manager", "viewer"):
+        assert tracker.role(person(tracker=t)) == tracker.role(person("commenter", tracker=t)) == "commenter"
+    assert tracker.role(person(direct={"id": 1, "role": "admin", "cities": []})) == "commenter"
 
 
 def test_may():
-    VIEW, COMM, MGR = "Viewers cannot make edits", "Commenters can only edit comments and status", "Managers can edit comments, status, and POC only"
+    COMM, MGR = "Commenters can only edit comments and status", "Managers can edit comments, status, and POC only"
     OFFER, SCORE = "Only admins can edit offer price", "Only Rahool can edit Property Score / Price Score"
-    want = {   # field: (viewer, commenter, manager, admin)
-        "status_override": (VIEW, None, None, None),
-        "offer_price": (VIEW, OFFER, OFFER, None),
-        "supply_dash_brokerage": (VIEW, None, None, None),
-        "followup_date": (VIEW, None, None, None),
-        "pricing_comments": (VIEW, None, None, None),
-        "assigned_by": (VIEW, COMM, None, None),
-        "is_high_priority": (VIEW, COMM, MGR, None),
-        "property_score": (VIEW, SCORE, SCORE, SCORE),
-        "price_score": (VIEW, SCORE, SCORE, SCORE),
-        "notes": ("Your role cannot add notes", None, None, None),
-        "team": ("Access denied", "Access denied", "Access denied", None),
+    want = {   # field: (commenter, manager, admin)
+        "status_override": (None, None, None),
+        "offer_price": (OFFER, OFFER, None),
+        "supply_dash_brokerage": (None, None, None),
+        "followup_date": (None, None, None),
+        "pricing_comments": (None, None, None),
+        "assigned_by": (COMM, None, None),
+        "is_high_priority": (COMM, MGR, None),
+        "property_score": (SCORE, SCORE, SCORE),
+        "price_score": (SCORE, SCORE, SCORE),
+        "notes": (None, None, None),
     }
-    people_ = [person(), person("commenter"), person("manager"), person(direct=ADMIN)]
+    people_ = [person("commenter"), person("manager"), person("admin")]
     for field, row in want.items():
         got = tuple(tracker.may(p, field) for p in people_)
         assert got == row, (field, got)
-    # Rahool: scores in any non-viewer role, and the role lists are skipped for them; a viewer Rahool edits nothing.
+    # Rahool: scores in any role, and the role lists are skipped for them.
     for role in ("commenter", "manager", "admin"):
         assert tracker.may(person(role, email=RAHOOL), "property_score") is None and tracker.may(person(role, email=RAHOOL), "price_score") is None
-    assert tracker.may(person(email=RAHOOL), "price_score") == VIEW
     assert tracker.may(person("commenter", email=RAHOOL), "offer_price") == OFFER           # offer only if admin
     assert tracker.may(person("admin", email=RAHOOL), "offer_price") is None
     raises(ValueError, lambda: tracker.may(person("admin"), "poc_comments"))               # not ported
@@ -100,14 +104,16 @@ def test_target():
         assert tracker.target(asha, "oh1") == {"uid": "F2", "legacy": False, "assigned_by": "Asha K", "field_exec": "Fe"}   # the current visit
         assert tracker.target(asha, "F1")["uid"] == "F2"
         raises(PermissionError, lambda: tracker.target(asha, "F9"))                          # outside their scope: 403
-        assert tracker.target(person(direct=ADMIN), "F9")["uid"] == "F9"
+        assert tracker.target(person("admin"), "F9")["uid"] == "F9"
         raises(PermissionError, lambda: tracker.target(asha, "F3"))                          # sees the flat (old record) but the current one isn't hers
         raises(PermissionError, lambda: tracker.target(asha, "F5"))
         lead = person("manager", forms={"name": "Lead", "managed_team": [" Ravi "]})
         assert tracker.target(lead, "F6")["uid"] == "F5"                                     # field exec in their team
         raises(PermissionError, lambda: tracker.target(lead, "F4"))
-        raises(LookupError, lambda: tracker.target(person(direct=ADMIN), "OH5"))            # no Forms record yet
-        raises(LookupError, lambda: tracker.target(person(direct=ADMIN), "NOPE"))
+        ex = person("commenter", forms={"name": "Lead", "managed_team": [" Ravi "]})         # a manager made an RM: the team is gone
+        raises(PermissionError, lambda: tracker.target(ex, "F6"))
+        raises(LookupError, lambda: tracker.target(person("admin"), "OH5"))                 # no Forms record yet
+        raises(LookupError, lambda: tracker.target(person("admin"), "NOPE"))
     finally:
         api_units._data = real
 

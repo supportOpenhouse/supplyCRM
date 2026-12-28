@@ -4,16 +4,14 @@ import os
 from datetime import date, datetime
 from unittest.mock import patch
 
-from backend import config
 from backend.app import create_app
 from backend.direct.api.inventory import maintenance
 from backend.tests import throwaway
-from backend.tests.test_people import seed_direct_user
+from backend.tests.test_people import seed_direct_user, seed_forms_user
 from backend.tests.throwaway import bearer, one, seed
 
 throwaway.use()
 throwaway.no_http()
-config.DIRECT_ADMINS_ONLY = False    # Direct's own roles, under the admins-only switch (that one: test_direct_auth)
 app = create_app()
 client = app.test_client()
 
@@ -22,11 +20,14 @@ ADMIN, A, B = "ad@openhouse.in", "a@openhouse.in", "b@openhouse.in"
 
 
 def world() -> dict:
-    """Admin, RM A, RM B and one lead each, created by the admin through the API."""
+    """Direct's admin, RM A, RM B (Direct Inventory = Full for each: Direct's own roles decide) and one lead each, created by the admin
+    through the API."""
     throwaway.reset()
     seed("direct", "oh_id_counter", city_code="N", counter=0, suffix="")
     ids = {e: seed_direct_user(e, role=role, cities=["Noida"], name=e[0].upper())["id"]
            for e, role in ((ADMIN, "admin"), (A, "rm"), (B, "rm"))}
+    for e in ids:
+        seed_forms_user(e, supplycrm_access={"direct": "full"})
     leads = {}
     for email, tower in ((A, "T1"), (B, "T2")):
         r = client.post("/api/direct/inventory", headers=bearer(ADMIN),

@@ -36,6 +36,11 @@ class Cached:
             in_background(self.refresh)
         return self._value
 
+    @property
+    def read_at(self) -> float:
+        """When the value in memory was loaded (time.time())."""
+        return self._at
+
     def refresh(self) -> None:
         asked = time.time()
         with self._loading:

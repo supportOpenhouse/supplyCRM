@@ -26,12 +26,6 @@ def _missing(e):
     return jsonify({"error": str(e)}), 404
 
 
-def _name_from_email(email: str) -> str:
-    """The Tracker's nameFromEmail: 'rahul.singh2@x' -> 'Rahul Singh'."""
-    pieces = ("".join(c for c in part if not c.isdigit()) for part in email.split("@")[0].split("."))
-    return " ".join(w[0].upper() + w[1:].lower() for w in pieces if w)
-
-
 def _entry(field: str, old, new, legacy: bool):
     """(action, category, details) for a change of `field`, or None when nothing changed. Live star: old / new are booleans; else text
     (LEGACY star: old is the stored text 'true' / '', new is True / '')."""
@@ -52,19 +46,18 @@ def _entry(field: str, old, new, legacy: bool):
 @bp.get("/poc-options")
 @require_page("units")
 def poc_options():
+    """Who a flat can be given to: every active Forms user who isn't an admin, by the name flats are matched on (access.forms_names)."""
     if tracker.role(g.user["person"]) not in ("admin", "manager"):
         return jsonify({"error": "Access denied"}), 403
     conn = db.get_props_conn()
     try:
         with conn.cursor() as cur:
-            # the label is the Forms name when they have one: scope matches assigned_by against Forms names
-            cur.execute("""SELECT du.email, COALESCE(NULLIF(trim(u.name), ''), NULLIF(trim(du.name), '')) AS name
-                           FROM dashboard_users du LEFT JOIN users u ON lower(u.email) = lower(du.email) WHERE du.role IN ('commenter', 'manager')""")
-            rows = cur.fetchall()
+            cur.execute("""SELECT DISTINCT trim(name) AS name FROM users
+                           WHERE is_active AND NOT COALESCE(is_admin, FALSE) AND NOT COALESCE(is_super, FALSE) AND trim(name) <> ''""")
+            names = [r["name"] for r in cur.fetchall()]
     finally:
         conn.close()
-    names = {r["name"] or _name_from_email((r["email"] or "").lower()) for r in rows}
-    return jsonify(sorted((n for n in names if n), key=str.casefold))
+    return jsonify(sorted(names, key=str.casefold))
 
 
 @bp.get("/<ref>")

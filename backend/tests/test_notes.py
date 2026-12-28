@@ -12,7 +12,6 @@ from backend.tests.test_units import rec
 from backend.tests.throwaway import one, seed
 
 throwaway.use()
-config.MEMBERS_READ_ONLY = ""    # the rules under the view-only switch (that one: test_access)
 app = create_app()
 client = app.test_client()
 CLOUD = "https://res.cloudinary.com/democloud/"
@@ -25,14 +24,12 @@ def H(email):
 def setup():
     throwaway.use(); throwaway.reset()
     config.CLOUDINARY_CLOUD_NAME = "democloud"
-    seed_forms_user("asha@openhouse.in", name="Asha K")
-    seed_forms_user("lead@openhouse.in", name="Lead L")
-    seed_forms_user("other@openhouse.in", name="Other O")
-    seed("props", "dashboard_users", email="asha@openhouse.in", name="Asha K", role="commenter")
-    seed("props", "dashboard_users", email="lead@openhouse.in", name="Lead L", role="manager")
-    seed("props", "dashboard_users", email="other@openhouse.in", name="Other O", role="commenter")
-    seed("props", "dashboard_users", email="view@openhouse.in", name="View V", role="viewer")
-    seed_direct_user("admin@openhouse.in", role="admin")
+    full = {"supplycrm_access": {"tracker": "full"}}
+    seed_forms_user("asha@openhouse.in", name="Asha K", **full)
+    seed_forms_user("lead@openhouse.in", name="Lead L", is_manager=True, **full)
+    seed_forms_user("other@openhouse.in", name="Other O", **full)
+    seed_forms_user("view@openhouse.in", name="View V", supplycrm_access={"tracker": "read"})
+    seed_forms_user("admin@openhouse.in", name="Boss B", is_admin=True)
     seed("props", "properties", uid="F1", assigned_by="Asha K", city="Gurgaon")
     seed("props", "properties", uid="F2", assigned_by="Someone Else", city="Gurgaon")
     seed("props", "properties", uid="LEGACY-1", assigned_by="Asha K", city="Gurgaon")
@@ -87,8 +84,7 @@ def test_scope_and_poc_touch_rule():
 
 def test_manager_name_differs_no_touch():
     setup()
-    seed_forms_user("mgr@openhouse.in", name="Mgr M", managed_team=Json(["Ravi"]))
-    seed("props", "dashboard_users", email="mgr@openhouse.in", name="Mgr M", role="manager")
+    seed_forms_user("mgr@openhouse.in", name="Mgr M", is_manager=True, managed_team=Json(["Ravi"]), supplycrm_access={"tracker": "full"})
     add_flat("F4", "Ravi")                                                               # Ravi is in the manager's team
     r = add("mgr@openhouse.in", ref="F4", note="manager note")
     assert r.status_code == 200, r.get_json()
@@ -176,14 +172,15 @@ def test_attachment_checked():
     config.CLOUDINARY_CLOUD_NAME, config.CLOUDINARY_UPLOAD_PRESET = "democloud", "preset1"
     t = client.post("/api/notes/upload-ticket", headers=H("asha@openhouse.in")).get_json()
     assert t == {"url": "https://api.cloudinary.com/v1_1/democloud/auto/upload", "fields": {"upload_preset": "preset1", "folder": "supply-notes"}}
-    assert client.post("/api/notes/upload-ticket", headers=H("view@openhouse.in")).status_code == 403
+    r = client.post("/api/notes/upload-ticket", headers=H("view@openhouse.in"))
+    assert r.status_code == 403 and r.get_json()["error"] == config.READ_ONLY_TEXT
     config.CLOUDINARY_UPLOAD_PRESET = ""
 
 
 def test_viewer_cannot_post_and_change_recorded():
     setup()
     r = add("view@openhouse.in", note="x")
-    assert r.status_code == 403 and r.get_json()["error"] == "Your role cannot add notes"
+    assert r.status_code == 403 and r.get_json()["error"] == config.READ_ONLY_TEXT
     before = one("direct", "SELECT count(*) AS n FROM supplycrm_changes")["n"]
     add("asha@openhouse.in", note="x")
     assert one("direct", "SELECT count(*) AS n FROM supplycrm_changes")["n"] == before + 1

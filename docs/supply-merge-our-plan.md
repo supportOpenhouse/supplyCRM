@@ -311,7 +311,7 @@ Until then rights come from each old app's table, and only Direct admins are Sup
 | # | Decision | Blocks | Suggestion |
 |---|---|---|---|
 | D1 | Which user table is the master; who may sign in to Supply CRM | Final user merge and Phase 5 roles (Phase 0 can start with each app's own table) | Properties `users` (it already holds phone, team, Google tokens and is read by TMD). Direct `users` rows stay, ids unchanged |
-| D2 | Token approval moves into Supply CRM | Phase 1, step 8 | **Decided (user, Dec 23): NO.** Token approval stays in the Tracker; Phase 1 step 8 is dropped, so the Tracker keeps running for approvals only |
+| D2 | Token approval moves into Supply CRM | Phase 1, step 8 | **Changed (user, Dec 28): super admins and Rahool approve in Supply CRM** (`config.TOKEN_APPROVERS`; Approvals page and the flat's Closure tab), the Tracker keeps working beside it on the same record. Before (Dec 23): NO. Token approval stays in the Tracker; Phase 1 step 8 is dropped, so the Tracker keeps running for approvals only |
 | D3 | CP partners' app: move or keep | Phase 3 scope | Keep the PWA for now |
 | D4 | Gmail and Calendar from people's own accounts | Phase 4 | Forms' Google client (id + secret) for any login that stores refresh tokens |
 | D5 | Auto-dialer (and with it Live Calls): port or drop | Phase 2 telephony | Drop for now (2 campaigns ever) |

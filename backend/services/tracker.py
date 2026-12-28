@@ -1,7 +1,8 @@
 """The Supply Closure Tracker's rules for the edits Supply CRM took over (docs/phase1-tracker-spec.md §0, §3, §7).
 
 role / may   who may edit what, with the Tracker's own check order and refusal texts (api/update.js, notes.js, admin/team.js).
-             Supply CRM admins (people.is_admin) are Tracker admins; no Tracker row = viewer. Rahool's scores = his email.
+             The role comes from Forms and the Supply Tracker setting (access.level), not from the Tracker's own user list
+             (user, Dec 28). Rahool's scores = his email.
 target       the flat's current Forms record (its uid, or LEGACY-*), after access.sees.
 actor / log  the person in log rows, and the Properties activity_logs row (dashboard 'Supply CRM', source 'supply_crm').
 legacy_*     the legacy_edits upsert and read, for LEGACY-* rows (NOW() = naive UTC: never change the session time zone).
@@ -20,31 +21,28 @@ COMMENT_FIELDS = {"status_override", "offer_price", "supply_dash_brokerage", "fo
 MANAGER_FIELDS = COMMENT_FIELDS | {"assigned_by"}
 ADMIN_FIELDS = {"assigned_by", "is_high_priority"}
 SCORES = {"property_score", "price_score"}
-CAN_POST = {"admin", "manager", "commenter"}
 # the statuses a person may pick (the Tracker's MANUAL_STATUSES, public/config.js); 'Cancelled Post Token' is never one of them
 MANUAL_STATUSES = ("Dead - Legal", "Dead - Not Interested", "Dead - Sold", "Duplicacy", "Followup", "Future Prospect", "Negotiation",
                    "OH Rejected", "Seller Rejected")
 CPT = "Cancelled Post Token"
-FIELDS = COMMENT_FIELDS | ADMIN_FIELDS | SCORES | {"notes", "team"}
+FIELDS = COMMENT_FIELDS | ADMIN_FIELDS | SCORES | {"notes"}
 
 
 def role(p: dict) -> str:
+    """The Tracker role someone acts in: admin, manager for a Forms manager, else commenter (a POC). Whether they may save at all is
+    the page's level (require_page); on Read they still see the controls, greyed, and a click says why."""
     if people.is_admin(p):
         return "admin"
-    return p["tracker"]["role"] if p["tracker"] else "viewer"
+    return "manager" if access.is_manager(p) else "commenter"
 
 
 def may(p: dict, field: str) -> str | None:
-    """None, or the Tracker's refusal text. `notes` = adding a note, `team` = the Team page."""
+    """None, or the Tracker's refusal text. `notes` = adding a note."""
     if field not in FIELDS:
         raise ValueError(f"Invalid field: {field}")
     r = role(p)
     if field == "notes":
-        return None if r in CAN_POST else "Your role cannot add notes"
-    if field == "team":
-        return None if r == "admin" else "Access denied"
-    if r == "viewer":
-        return "Viewers cannot make edits"
+        return None
     if field in SCORES:
         return None if p["email"].lower() == RAHOOL else "Only Rahool can edit Property Score / Price Score"
     if field == "offer_price" and r != "admin":

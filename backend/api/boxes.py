@@ -82,7 +82,7 @@ def kyc_file(ref: str, n: int):
     if not tmd.base():
         return jsonify({"error": tmd.NOT_SET_UP}), 503
     uid = _seen_uid(ref, "No Seller App for legacy rows")
-    return _reply(*tmd.get("/api/supply/seller-app/kyc-file", {"ohid": uid, "id": str(n), "viewer": g.user["person"]["email"]}))
+    return _reply(*tmd.get("/api/supply/seller-app/kyc-file", {"ohid": uid, "id": str(n), "viewer": g.get("view_by") or g.user["person"]["email"]}))
 
 
 def _uploader(ref: str):
@@ -91,8 +91,6 @@ def _uploader(ref: str):
     t = tracker.target(p, ref)
     if t["legacy"]:
         raise LookupError("No Seller App for legacy rows")
-    if tracker.role(p) == "viewer":
-        raise PermissionError("Viewers cannot make edits")
     return t, p
 
 
