@@ -33,7 +33,6 @@ export const DIRECT_PAGES = [
   // societies and reassigning, i.e. who gets which leads. "Users" in this tab is the page for every app (../pages/Users.jsx, at /direct/users).
   { path: '/direct/lead-areas', page: 'direct_users', title: 'Lead areas', load: () => import('./pages/Users.jsx'), nav: { label: 'Lead areas', icon: 'IconUsers' } },
   { path: '/direct/ai-calls', page: 'direct_ai_calls', title: 'AI Calls', load: () => import('./pages/AiCalls.jsx'), nav: { label: 'AI Calls', icon: 'IconPhone' } },
-  { path: '/direct/profile', page: 'direct_profile', title: 'My Profile', load: () => import('./pages/MyProfile.jsx'), nav: { label: 'My Profile', icon: 'IconUser' } },
 ];
 
 // The topbar title for an in-app path under /direct: its row's, else the row of its first segment's (as Direct keyed TITLES).

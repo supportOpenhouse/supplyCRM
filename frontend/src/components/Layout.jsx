@@ -169,7 +169,7 @@ export default function Layout() {
           <div id="topbar-slot" className="topbar-slot" />
           {/* Portal target for Direct's two bells (direct/DirectSection.jsx), after the page's own actions as in Direct. */}
           <div id="topbar-bells" className="topbar-slot" />
-          {(seg === 'profile' || loc.pathname === '/direct/profile') && (
+          {seg === 'profile' && (
             <>
               <button className="icon-btn" onClick={toggle} aria-label="Toggle theme" title={theme === 'dark' ? 'Switch to light' : 'Switch to dark'}>
                 {theme === 'dark' ? <IconSun /> : <IconMoon />}

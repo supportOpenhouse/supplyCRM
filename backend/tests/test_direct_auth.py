@@ -180,7 +180,7 @@ def test_admin_without_a_row():
 
 
 ANY = {"direct_home", "direct_leads", "direct_qualified", "direct_follow_ups", "direct_visits", "direct_pipeline",
-       "direct_rejected", "direct_my_report", "direct_profile"}
+       "direct_rejected", "direct_my_report"}
 ADMIN_ONLY = {"direct_track_tasks", "direct_users", "direct_ai_calls"}
 
 

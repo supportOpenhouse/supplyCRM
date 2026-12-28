@@ -45,6 +45,7 @@ const DIRECT = {
   root: 'direct',
   pages: DIRECT_PAGES,
   section: 'DirectSection.jsx',
+  roots: ['DirectProfile.jsx'],   // drawn by ../pages/Profile.jsx, not by a row of the page table
   reexport: DIRECT_REEXPORT,
   // Written for this app, not copies: no diff check.
   shell: {
@@ -52,12 +53,13 @@ const DIRECT = {
     'contexts/AuthContext.jsx': "adapter: Direct's useAuth() on top of ours (Task 5)",
     'contexts/ThemeContext.jsx': 're-exports ours (Task 5)',
     'DirectSection.jsx': "provider + Direct's topbar buttons and bells, portalled (Tasks 5, 6)",
+    'DirectProfile.jsx': "Direct's My Profile, on our own profile page (user, 28 Dec)",
     'pages.js': 'the page table: routes (App.jsx), sidebar + titles (Layout.jsx), kept screens + route names (here)',
     ...Object.fromEntries(Object.entries(DIRECT_REEXPORT).map(([rel, [ours]]) => [rel, `re-exports src/${ours} (Direct's was byte-identical to it)`])),
   },
   // Left out on purpose (user, 26 Dec: no Tickets, no dialer / Live Calls, no Direct Logs; Layout/Login are ours).
   leftOut: ['components/Layout.jsx', 'pages/Login.jsx', 'pages/Logs.jsx', 'pages/Tickets.jsx', 'pages/Dialer.jsx',
-    'pages/DialerPrevious.jsx', 'pages/LiveCalls.jsx', 'components/CreateTicketButton.jsx', 'components/CreateTicketModal.jsx',
+    'pages/DialerPrevious.jsx', 'pages/LiveCalls.jsx', 'pages/MyProfile.jsx', 'components/CreateTicketButton.jsx', 'components/CreateTicketModal.jsx',
     'components/TicketModal.jsx', 'components/MissReasonModal.jsx', 'api/mock.js'],
   // Edits other than path rewrites. Line numbers are Direct's at PIN; `expect` = start of Direct's first line there.
   //   { kind, del: [from, to], add: [...], expect }  replaces Direct lines from..to (inclusive) with `add`
@@ -234,7 +236,7 @@ function screen(p) {
   if (!m) throw new Error(`src/${cfg.root}/pages.js ${p.path}: load must be () => import('./pages/<file>')`);
   return m[1];
 }
-const ROOTS = [cfg.section, ...new Set(cfg.pages.filter((p) => p.load).map(screen))];
+const ROOTS = [cfg.section, ...(cfg.roots || []), ...new Set(cfg.pages.filter((p) => p.load).map(screen))];
 
 // The source's route names = the first segment after the prefix of every row in the page table.
 // A quoted literal starting with one of these (or '/' itself) is an in-app path.

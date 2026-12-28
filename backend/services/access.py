@@ -22,7 +22,7 @@ from . import people
 
 # Direct's screens and the Direct roles that open each, as in Direct. None = any Direct row.
 DIRECT: dict[str, set[str] | None] = {
-    **{f"direct_{p}": None for p in ("home", "leads", "qualified", "follow_ups", "visits", "pipeline", "rejected", "my_report", "profile")},
+    **{f"direct_{p}": None for p in ("home", "leads", "qualified", "follow_ups", "visits", "pipeline", "rejected", "my_report")},
     "direct_call_log": {"rm", "manager", "admin"},
     "direct_report": {"manager", "admin"},
     **{f"direct_{p}": {"admin"} for p in ("track_tasks", "users", "ai_calls")},

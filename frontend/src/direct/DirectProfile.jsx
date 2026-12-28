@@ -1,22 +1,16 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import { api } from '../api/client.js';
-import TruckLoader from '../components/TruckLoader.jsx';
-import { useAuth } from '../contexts/AuthContext.jsx';
-import { CITIES, foldCities } from '../utils/format.js';
-import SlideTabs from '../components/SlideTabs.jsx';
+// Direct's My Profile, shown on our own profile page (../pages/Profile.jsx, its card = `children`) (user, 28 Dec): their Direct details,
+// team and coverage map. Not a copy any more.
+import { api } from './api/client.js';
+import TruckLoader from './components/TruckLoader.jsx';
+import { CITIES, foldCities } from './utils/format.js';
+import SlideTabs from './components/SlideTabs.jsx';
 
 const ALL_ASSIGNED = '__assigned__';
 const ALL_DATA = '__all__';
 
 // Lazy — MapLibre is heavy and only needed when a coverage map is shown.
-const ScopeMap = lazy(() => import('../components/ScopeMap.jsx'));
-
-function initials(name, email) {
-  const s = (name || (email || '').split('@')[0] || '').trim();
-  const parts = s.split(/\s+/).filter(Boolean);
-  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
-  return s.slice(0, 2).toUpperCase() || '?';
-}
+const ScopeMap = lazy(() => import('./components/ScopeMap.jsx'));
 
 const SCOPE_LIMIT = 5;
 
@@ -45,12 +39,19 @@ function ScopeList({ label, items }) {
   );
 }
 
-export default function MyProfile() {
-  const { user } = useAuth();
-  const isAdminViewer = user?.role === 'admin';
+const Columns = ({ left, right }) => (
+  <div className="profile-page">
+    <div className="profile-grid2">
+      <div className="profile-col">{left}</div>
+      <div className="profile-col">{right}</div>
+    </div>
+  </div>
+);
+
+export default function DirectProfile({ children }) {
+  const [isAdminViewer, setIsAdminViewer] = useState(false);
 
   const [me, setMe] = useState(null);          // own profile — always the LEFT side
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
   // Admin "view as" — only feeds the coverage MAP, never the left side.
@@ -61,11 +62,11 @@ export default function MyProfile() {
 
   useEffect(() => {
     let alive = true;
-    setLoading(true); setError(null);
-    api.get('/api/users/profile')
-      .then((r) => { if (alive) setMe(r); })
-      .catch((e) => { if (alive) setError(e.data?.error || e.message); })
-      .finally(() => { if (alive) setLoading(false); });
+    api.get('/api/auth/me')
+      // An admin with no row in Direct has no id: nothing of their own to read there, but still every team and the map.
+      .then(({ user }) => (user.id == null ? [user, user] : api.get('/api/users/profile').then((own) => [user, own])))
+      .then(([user, own]) => { if (alive) { setIsAdminViewer(user.role === 'admin'); setMe(own); } })
+      .catch((e) => { if (alive) setError(e.data?.error || e.message); });
     return () => { alive = false; };
   }, []);
 
@@ -106,9 +107,7 @@ export default function MyProfile() {
     return { groups, unassigned };
   }, [people]);
 
-  if (loading) return <div className="profile-page"><div className="loader-block"><TruckLoader /></div></div>;
-  if (error) return <div className="modal-error">{error}</div>;
-  if (!me) return null;
+  if (!me) return <Columns left={<>{children}{error ? <div className="modal-error">{error}</div> : <div className="loader-block"><TruckLoader /></div>}</>} />;
 
   const p = me;                       // left side = own profile (unchanged by "view as")
   const { role } = p;
@@ -131,17 +130,8 @@ export default function MyProfile() {
 
   const detailsCard = (
     <div className="card-block">
-      <div className="pf-head">
-        <span className="pf-avatar">{initials(p.name, p.email)}</span>
-        <div>
-          <div className="pf-name">{p.name || '—'} <span className="role-chip">{role}</span></div>
-          <div className="muted">{p.email}</div>
-        </div>
-      </div>
-
+      <h3>Direct Inventory</h3>
       <div className="pf-grid">
-        <div className="pf-field"><label>Name</label><div>{p.name || '—'}</div></div>
-        <div className="pf-field"><label>Email</label><div>{p.email}</div></div>
         <div className="pf-field"><label>Phone</label><div>{p.phone || '—'}</div></div>
         <div className="pf-field"><label>Role</label><div style={{ textTransform: 'capitalize' }}>{role}</div></div>
         {(role === 'manager' || role === 'rm') && (
@@ -261,12 +251,5 @@ export default function MyProfile() {
     </div>
   );
 
-  return (
-    <div className="profile-page">
-      <div className="profile-grid2">
-        <div className="profile-col">{detailsCard}{teamCard}{adminTeamsCard}</div>
-        <div className="profile-col">{adminBar}{mapCard}</div>
-      </div>
-    </div>
-  );
+  return <Columns left={<>{children}{detailsCard}{teamCard}{adminTeamsCard}</>} right={<>{adminBar}{mapCard}</>} />;
 }
