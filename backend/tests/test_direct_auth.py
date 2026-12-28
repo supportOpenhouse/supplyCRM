@@ -94,24 +94,27 @@ PRESETS = {"presets": [None, None, None]}
 
 
 def test_levels():
-    """Hidden = 403 on everything; read = GET only; full = writes too, and then Direct's own role rules decide."""
+    """Hidden = 403 on everything; read = GET only; full = writes too, and then Direct's own role rules decide. Set by nobody = full for a
+    Direct RM, hidden for a Direct manager or admin."""
     throwaway.reset()
     for who, level in (("unset", None), ("nothing", ""), ("read", "read"), ("full", "full")):
         seed_direct_user(f"{who}@openhouse.in", role="rm")
         if level is not None:
             give(f"{who}@openhouse.in", level)
-    for who in ("unset", "nothing"):                     # no Forms row (the defaults), or saved with nothing given
+    seed_direct_user("boss@openhouse.in", role="manager"); seed_direct_user("dadmin@openhouse.in", role="admin")
+    for who in ("boss", "dadmin", "nothing"):            # nobody has set it, or saved with nothing given
         for method, path, body in (("GET", "auth/me", None), ("GET", "inventory", None), ("PUT", "presets", PRESETS)):
             assert send(method, path, f"{who}@openhouse.in", body) == NO_ACCESS, (who, method, path)
-    for who in ("read", "full"):
+    for who in ("read", "full", "unset"):
         assert send("GET", "inventory", f"{who}@openhouse.in")[0] == 200 and send("GET", "presets", f"{who}@openhouse.in")[0] == 200, who
         assert send("GET", "ai-calls", f"{who}@openhouse.in") == (403, {"error": "forbidden"}), who       # Direct: admins only
     for method, path, body in (("PUT", "presets", PRESETS), ("POST", "users", {"email": "n@openhouse.in", "role": "rm"}), ("DELETE", "inventory/society-fixes/1", None),
                                ("PATCH", "inventory/X", {}), ("POST", "bonvoice/incoming/ack", {})):
         assert send(method, path, "read@openhouse.in", body) == READ_ONLY, (method, path)
     assert one("direct", "SELECT count(*) AS n FROM filter_presets")["n"] == 0
-    assert send("PUT", "presets", "full@openhouse.in", PRESETS) == (200, {"ok": True})
-    assert send("POST", "users", "full@openhouse.in", {"email": "n@openhouse.in", "role": "rm"}) == (403, {"error": "forbidden"})
+    for who in ("full", "unset"):
+        assert send("PUT", "presets", f"{who}@openhouse.in", PRESETS) == (200, {"ok": True}), who
+        assert send("POST", "users", f"{who}@openhouse.in", {"email": "n@openhouse.in", "role": "rm"}) == (403, {"error": "forbidden"}), who
 
 
 def test_no_row_refused():

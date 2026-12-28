@@ -18,12 +18,9 @@ import { useModalExit } from '../utils/useModalExit.js';
 const ROLE = { admin: ['Admin', DOT.token_to_ama], top_manager: ['Top manager', DOT.pipeline], manager: ['Manager', DOT.follow_up], rm: ['RM', DOT.qualified] };
 const BOX = { ...ROLE, inactive: ['Inactive', DOT.cancelled_post_token] };
 const LEVELS = [['', 'Hidden'], ['read', 'Read'], ['full', 'Full']];
-// What someone whose access was never set has: access.DEFAULTS on the server. Only for a new person, and for an admin made something else
-// (an admin's `levels` are all Full); everyone else's come with them.
-const DEFAULTS = { tracker: 'read', cp: 'read' };
 const BLANK = {
   name: '', email: '', phone: '', role: 'rm', is_super: false, is_active: true, allowed_forms: [], can_assign: false, can_visit: false,
-  managers: [], team: [], access: null, levels: DEFAULTS, no_row: [],
+  managers: [], team: [], access: null, no_row: [],
 };
 const OWN = "You can't change this for yourself.";
 
@@ -38,10 +35,9 @@ const same = (a, b) => plain(a) === plain(b);
 
 function accessText(p) {
   if (p.role === 'admin') return 'Everything';
-  if (!p.access) return 'Default';
   const given = Object.values(p.levels);
   const full = given.filter((v) => v === 'full').length;
-  return given.length ? `${plural(given.length, 'page')}, ${full ? `${full} full` : 'read only'}` : 'None';
+  return given.length ? `${p.access ? plural(given.length, 'page') : 'Default'}, ${full ? `${full} full` : 'read only'}` : 'None';
 }
 
 const Pill = ({ on, children, ...rest }) => <button type="button" aria-pressed={on} className={on ? 'pill pill-on' : 'pill'} {...rest}>{children}</button>;
@@ -55,9 +51,9 @@ function Editor({ p, data, onClose: rawClose, onSaved, onReload }) {
   const box = useRef(null);
   const [was] = useState(() => ({
     name: (p.name || '').trim(), phone: p.phone || '', role: p.role, is_super: p.is_super, is_active: p.is_active, allowed_forms: p.allowed_forms,
-    can_assign: p.can_assign, can_visit: p.can_visit, managers: p.managers, team: p.team, access: p.role === 'admin' ? p.access || DEFAULTS : p.levels,
+    can_assign: p.can_assign, can_visit: p.can_visit, managers: p.managers, team: p.team,
   }));
-  const [f, setF] = useState({ ...was, email: p.email });
+  const [f, setF] = useState({ ...was, email: p.email, access: null });      // access: null = not touched here
   const [busy, setBusy] = useState(false);
   const [clash, setClash] = useState('');
   useEffect(() => { if (!box.current.contains(document.activeElement)) box.current.focus({ preventScroll: true }); }, []);
@@ -81,10 +77,13 @@ function Editor({ p, data, onClose: rawClose, onSaved, onReload }) {
   const put = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const text = (k) => ({ value: f[k], onChange: (e) => put(k, e.target.value) });
   const flip = (k) => ({ on: f[k], onClick: () => put(k, !f[k]) });
-  const give = (key, level) => { const { [key]: _, ...rest } = f.access; put('access', level ? { ...rest, [key]: level } : rest); };
+  const stands = p.access || p.defaults[f.role];       // what they have as things are; never set = the defaults of the role picked
+  const access = f.access || stands;
+  const give = (key, level) => { const { [key]: _, ...rest } = access; put('access', level ? { ...rest, [key]: level } : rest); };
 
-  const next = { ...f, name: f.name.trim(), phone: f.phone.trim(), is_super: admin && f.is_super };     // Forms: a super user is an admin
-  const changed = Object.keys(was).filter((k) => !same(next[k], was[k]) && (k !== 'managers' || managed) && (k !== 'team' || f.role !== 'rm') && (k !== 'access' || !admin));
+  const next = { ...f, access, name: f.name.trim(), phone: f.phone.trim(), is_super: admin && f.is_super };     // Forms: a super user is an admin
+  const changed = Object.keys(was).filter((k) => !same(next[k], was[k]) && (k !== 'managers' || managed) && (k !== 'team' || f.role !== 'rm'));
+  if (!admin && !same(access, stands)) changed.push('access');
   const pick = (from, keys) => Object.fromEntries(keys.map((k) => [k, from[k]]));
 
   async function save(e) {
@@ -168,14 +167,14 @@ function Editor({ p, data, onClose: rawClose, onSaved, onReload }) {
                 </>
               ) : (
                 <>
-                  {!p.access && <Note>Default access.{data.can_save && ' Saving a change here sets it for this person.'}</Note>}
+                  {!p.access && <Note>Default access{f.role === 'rm' && ': Full on the dashboards they are an RM of'}.{data.can_save && ' Saving a change here sets it for this person.'}</Note>}
                   {data.settings.map((s) => (
                     <div key={s.key} className="stat-row us-setting">
                       <span className="sr-lbl">{s.label}</span>
                       <Pills label={s.label}>
-                        {LEVELS.filter(([v]) => v !== 'full' || s.max === 'full').map(([v, l]) => <Pill key={l} on={(f.access[s.key] || '') === v} onClick={() => give(s.key, v)}>{l}</Pill>)}
+                        {LEVELS.filter(([v]) => v !== 'full' || s.max === 'full').map(([v, l]) => <Pill key={l} on={(access[s.key] || '') === v} onClick={() => give(s.key, v)}>{l}</Pill>)}
                       </Pills>
-                      {f.access[s.key] && noRow.includes(s) && <Note>No {s.label} account yet, so nothing shows until one is added there.</Note>}
+                      {access[s.key] && noRow.includes(s) && <Note>No {s.label} account yet, so nothing shows until one is added there.</Note>}
                     </div>
                   ))}
                 </>
@@ -267,7 +266,7 @@ export default function Users() {
             <button type="button" className={teams ? '' : 'on'} onClick={() => set({ view: '' })}>People</button>
             <button type="button" className={teams ? 'on' : ''} onClick={() => set({ view: 'teams' })}>Teams</button>
           </SlideTabs>
-          {data.can_save && <button type="button" className="btn-primary" onClick={() => show(BLANK)}><IconPlus size={16} /> Add user</button>}
+          {data.can_save && <button type="button" className="btn-primary" onClick={() => show({ ...BLANK, defaults: data.defaults })}><IconPlus size={16} /> Add user</button>}
         </>, slot)}
       {error && <div className="banner">{error}</div>}
       <p className="muted us-lead">{teams ? "A manager sees their team's flats here and in the Tracker, and gets the copies of their mails and WhatsApps."

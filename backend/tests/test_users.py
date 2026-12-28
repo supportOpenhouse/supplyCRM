@@ -105,13 +105,18 @@ def test_the_list():
     seed_cp_admin("9000000001", email="adm@openhouse.in"); seed_cp_admin("9000000002", email="ravi@openhouse.in", active=None)
     seed_cp_admin("9000000003", email="lead@openhouse.in", role="cp")               # a partner isn't staff
     d = get()
-    assert set(d) == {"people", "settings", "forms", "can_save"} and d["can_save"] is True
+    assert set(d) == {"people", "settings", "forms", "defaults", "can_save"} and d["can_save"] is True
     assert [p["name"] for p in d["people"]] == ["Adm A", "Boss B", "Gone G", "Lead L", "Ravi R", "Sita S", "Top T"], d["people"]
     by = {p["id"]: p for p in d["people"]}
     assert by[ids["ravi"]] == {
         "id": ids["ravi"], "name": "Ravi R", "email": "ravi@openhouse.in", "phone": "9810000001", "role": "rm", "is_super": False, "is_active": True,
         "allowed_forms": ["visit", "admin_p", "token-deal", "cp-bill"], "can_assign": False, "can_visit": True, "managers": [ids["lead"]], "team": [],
-        "can_lead": False, "access": None, "levels": {"tracker": "read", "cp": "read"}, "no_row": ["cp"]}, by[ids["ravi"]]
+        "can_lead": False, "access": None, "levels": {"tracker": "full", "direct": "full"} | {"cp": "read"}, "no_row": ["cp"],        # an RM in Direct too
+        "defaults": {"rm": {"tracker": "full", "direct": "full", "cp": "read"}, **dict.fromkeys(("manager", "top_manager"), {"tracker": "read", "direct": "full", "cp": "read"})}}, by[ids["ravi"]]
+    assert d["defaults"] == {"rm": {"tracker": "full", "cp": "read"}, **dict.fromkeys(("manager", "top_manager"), {"tracker": "read", "cp": "read"})}      # someone new
+    for p in d["people"]:                                                                                   # what the page says is what they get
+        if p["is_active"]:
+            assert p["levels"] == {k: at for k in access.SETTINGS if (at := access.granted(people.who(p["email"]), k))}, p
     of = lambda f: {k: by[i][f] for k, i in ids.items()}
     assert of("role") == {"boss": "admin", "adm": "admin", "lead": "manager", "top": "top_manager", "ravi": "rm", "sita": "rm", "gone": "manager"}
     assert of("managers") == {**dict.fromkeys(ids, []), "ravi": [ids["lead"]], "sita": [ids["gone"]]}        # Gone can't lead any more, and is still told

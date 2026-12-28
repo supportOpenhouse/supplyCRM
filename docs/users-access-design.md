@@ -61,17 +61,17 @@ Sahaj wants one **Users page** where he can manage the people and decide, person
   - Checked in Forms (local checkout 4d4f226): `users` is read with `SELECT *` only in passport's session load; every other query lists its columns, and the INSERT lists its columns. So a new column is safe there. No `SELECT *` on `users` was found in TMD, the Tracker or Meetings.
 - **Shape** `{"<setting>": "read" | "full"}`; settings: `tracker`, `direct`, `cp`, `match_review`, `approvals`, `payouts`, `partners`, `analytics`, `logs`, `team`.
   - A missing key = hidden.
-  - `NULL` = never set = **today's defaults**:
-    - `tracker`: read (today an RM gets Performance hidden; under the new rule they'd see their own numbers);
-    - `cp`: read (still needs a CP staff row);
-    - `direct`: hidden.
+  - `NULL` = never set = **the defaults** (`access.defaults`):
+    - an RM has **Full on each dashboard they are an RM of** (Sahaj, later on 28 Dec: "make access of RMs per dashboard to be full for their respective dashboard"), by that app's own role: RM in Forms = Supply Tracker, in Direct = Direct Inventory, in CP = CP Inventory;
+    - otherwise (managers, CP viewers, people with no row there): `tracker` read, `cp` read (still needs a CP staff row), `direct` hidden.
   - Saving a person writes their full map. **(my call)**
+  - **Saved on production 28 Dec (Sahaj: "run migration to change RMs access too"):** the 46 active Forms RMs now have these defaults as their own map, so a later change of the defaults, or a new Direct / CP role, doesn't reach them: change them on the Users page. New RMs start at `NULL`.
 - **What can be granted:** the settings above. `users` is never grantable: admins only.
   - Direct and CP are one setting each, because their APIs are shared across their screens. Inside Direct, Direct's own role still decides which Direct screens show and what they may do, as now (copied as is). The same goes for CP.
 - **Section rows are still needed.** Direct screens need a Direct `users` row and CP screens need a CP staff row, because their copied code runs on that identity. Access can't create those rows.
   - **(my call)** An admin with no row in a section sees it **read only** under a stand-in admin identity of that section (CP: role admin, no `cp_id`; Direct: role admin, no `id`). Saving there needs a real row with their email.
   - Today no admin has a CP row, and the 6 CP admin rows have no email yet (a separate open question).
-- **People with no Forms row** (a few CP-only and Direct-only staff) get the RM defaults. To set their access, add them on this page, which creates their Forms row. Forms then lets them sign in, with no forms to fill (`allowed_forms` empty). **(my call)**
+- **People with no Forms row** (a few CP-only and Direct-only staff) get the defaults: Full where they are an RM in Direct or CP, and the Supply Tracker to read. To set their access, add them on this page, which creates their Forms row. Forms then lets them sign in, with no forms to fill (`allowed_forms` empty). **(my call)**
 - **Swap days change with this.** Phase 2's "set `DIRECT_ADMINS_ONLY` False" becomes "give Direct staff `direct: full` here". Phase 3's "lift `MEMBERS_READ_ONLY`" becomes "give CP staff `cp: full` here". `docs/phase2-cutover.md` and `docs/phase3-cutover.md` are updated with it. **(my call)**
 - **Price checks through the old Tracker** (its `X-Supply-Ticket` calls) keep their own rules (`price_checks.access`, Forms roles) until the Tracker is switched off. This is a listed exception to "every write follows this page". **(my call)**
 - **Managers in Direct, CP or the Tracker only** (no Forms manager flag) get the RM scope on the Supply Tracker pages, because the team comes from Forms `managed_team`. Make them managers here to change it. **(my call)**
@@ -106,7 +106,7 @@ Sahaj wants one **Users page** where he can manage the people and decide, person
   - Every write route that isn't on `require_page` is mapped to the page it serves. For example notes, follow-ups, status, Tracker fields and boxes all serve `units`. The builder lists each one in the plan.
 - **`/api/direct/*`:** level of `direct` (hidden = 403; read = GET only; full = writes, then Direct's own rules).
 - **`/api/cp/*`:** level of `cp`, the same way. Relay, sync and partner paths are untouched.
-- `MEMBERS_READ_ONLY` and `DIRECT_ADMINS_ONLY` are removed. The defaults reproduce them, except that admins are now the 12 Forms admins.
+- `MEMBERS_READ_ONLY` and `DIRECT_ADMINS_ONLY` are removed. The defaults reproduced them on the first day, except that admins are now the 12 Forms admins; RMs got Full by default later that day (see `NULL` above).
 
 ## Left to the builder
 - The exact route → page map; the layout within `styles.css`; tests on the throwaway DB.
@@ -127,7 +127,7 @@ Sahaj wants one **Users page** where he can manage the people and decide, person
 ## Shipping (built 28 Dec)
 1. **Database first.** Run `backend/migrations/005_users_supplycrm_access.sql` on the Properties DB. Sign-in reads the new column on every request, so with the code live and the column missing nobody can sign in. The column alone changes nothing for anyone.
 2. **Then deploy**, frontend and backend together. The frontend being live first is fine; the other way round, admins see actions greyed out until the new frontend is served.
-3. **Then set people** on the Users page. Until someone is saved there, they keep the defaults (Supply Tracker and CP Inventory: Read).
+3. **Then set people** on the Users page. Until someone is saved there, they keep the defaults (`NULL` above).
 
 From that moment an inactive Forms row means no Supply CRM at all (4 people on 28 Dec: Naman Srivastava, Satish Kumar, Sony Sharma, Sushmita Roy).
 **Rollback:** deploy the previous version. It ignores the column, which can stay.

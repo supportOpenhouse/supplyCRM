@@ -122,7 +122,7 @@ function WhatsApp({ d }) {
   return (
     <div><div className="det-change"><strong>Template:</strong> <code>{d.template}</code></div>
       <Sub>{count(people.length - failed.length, 'recipient')} sent{failed.length > 0 && `, ${failed.length} failed`}</Sub>
-      <Sub><Val v={people.map((r) => `${r.ok === false ? '✗' : '✓'} ${r.name}`)} /></Sub></div>
+      <Sub><Val v={people.map((r) => `${r.ok === false ? '✗' : '✓'}\u00a0${r.name ?? r}`)} /></Sub></div>
   );
 }
 

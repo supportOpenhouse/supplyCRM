@@ -70,19 +70,18 @@ def _one_spaced(name: str | None) -> str:
 
 
 def _shape(rows) -> list[dict]:
-    """The rows as the page gets them (no_row aside)."""
+    """The rows as the page gets them (listing adds what needs the other apps' rows)."""
     leads = defaultdict(list)                       # a name -> ids of the people whose team holds it
     for r in rows:
         for n in {_fold(n) for n in parse_team(r["managed_team"])}:
             leads[n].append(r["id"])
     out = []
     for r in rows:
-        p = {"forms": {"is_admin": role(r) == "admin", "access": r["supplycrm_access"]}}          # what access.granted reads of a person
         out.append({"id": r["id"], "name": (r["name"] or "").strip(), "email": r["email"], "phone": r["phone"] or "", "role": role(r),
                     "allowed_forms": r["allowed_forms"] or [], **{f: bool(r[f]) for f in FLAGS},
                     "managers": [i for i in leads.get(_fold(r["name"]), []) if i != r["id"]],
                     "team": list(dict.fromkeys(parse_team(r["managed_team"]))), "can_lead": can_lead(r),        # a name stored twice shows once
-                    "access": r["supplycrm_access"], "levels": {k: at for k in access.SETTINGS if (at := access.granted(p, k))}})
+                    "access": r["supplycrm_access"]})
     return out
 
 
@@ -96,16 +95,31 @@ def _rows(get, sql: str) -> list[dict]:
         conn.close()
 
 
+def defaults(rows: dict = {}) -> dict[str, dict]:
+    """{role: access.defaults of someone in it}: what the editor shows while access was never set. `rows` = their row per section."""
+    return {k: access.defaults({"direct": None, "cp": None, **rows, "forms": _forms(k)}) for k in ROLES if k != "admin"}
+
+
+def _forms(role: str, given: dict | None = None) -> dict:
+    """What access reads of someone's Forms row."""
+    return {"is_admin": role == "admin", "is_manager": role == "manager", "is_top_manager": role == "top_manager", "access": given}
+
+
 def listing() -> list[dict]:
-    """Everyone, inactive people too, by name. no_row = the sections they have no active account in, by the rules people.direct_user and
-    people.cp_user sign them in with."""
-    emails = {"direct": _rows(db.get_conn, "SELECT lower(email) AS email FROM users WHERE is_active"),
-              "cp": _rows(db.get_cp_conn, "SELECT lower(email) AS email FROM rms WHERE COALESCE(is_active, TRUE) "
-                                          "UNION SELECT lower(email) FROM channel_partners WHERE role = 'admin' AND is_active = TRUE")}
-    has = {k: {r["email"] for r in found} for k, found in emails.items()}
+    """Everyone, inactive people too, by name. no_row = the sections they have no active account in, levels = what they have now per
+    setting. The Direct and CP rows are the ones people.direct_user and people.cp_user sign them in with."""
+    roles = {"direct": _rows(db.get_conn, "SELECT DISTINCT ON (lower(email)) lower(email) AS email, role FROM users WHERE is_active ORDER BY 1, id"),
+             "cp": _rows(db.get_cp_conn, """SELECT DISTINCT ON (email) email, role FROM (
+                 SELECT 1 AS nth, id, lower(email) AS email, CASE WHEN is_viewer THEN 'viewer' WHEN is_manager THEN 'manager' ELSE 'rm' END AS role
+                   FROM rms WHERE COALESCE(is_active, TRUE)
+                 UNION ALL SELECT 2, id, lower(email), 'admin' FROM channel_partners WHERE role = 'admin' AND is_active = TRUE) staff ORDER BY email, nth, id""")}
+    of = {k: {r["email"]: {"role": r["role"]} for r in found} for k, found in roles.items()}
     people = _shape(_rows(db.get_props_conn, f"SELECT {COLS} FROM users"))
     for p in people:
-        p["no_row"] = [k for k in has if p["email"].lower() not in has[k]]
+        rows = {k: found.get(p["email"].lower()) for k, found in of.items()}
+        who = {**rows, "forms": _forms(p["role"], p["access"])}
+        p |= {"no_row": [k for k, row in rows.items() if not row], "defaults": defaults(rows),
+              "levels": {k: at for k in access.SETTINGS if (at := access.granted(who, k))}}
     return sorted(people, key=lambda p: ((p["name"] or p["email"]).casefold(), p["id"]))
 
 

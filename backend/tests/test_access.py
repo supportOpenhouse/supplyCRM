@@ -139,9 +139,27 @@ def test_admin_sees_all_and_pages():
         "home", "units", "visits", "price_checks", "performance", "analytics", "approvals", "payouts", "partners", "match_review", "logs", "users"}
 
 
+def test_defaults():
+    """Access never set: Full on each dashboard they are an RM of, by that app's own role, and nothing new for anyone else. A saved map wins."""
+    direct, cp = (lambda role: {"id": 7, "role": role, "cities": []}), (lambda role: {"kind": "rm", "id": 1, "role": role, "city": None})
+    of = lambda **kw: access.defaults(person(**kw))
+    assert of(forms=forms()) == {"tracker": "full", "cp": "read"}
+    assert of(forms=forms(), direct=direct("rm")) == {"tracker": "full", "cp": "read", "direct": "full"}
+    assert of(forms=forms(), cp=cp("rm")) == {"tracker": "full", "cp": "full"}
+    assert of(forms=forms(), direct=direct("rm"), cp=cp("rm")) == dict.fromkeys(("tracker", "cp", "direct"), "full")
+    assert of(direct=direct("rm"), cp=cp("rm")) == {"tracker": "read", "cp": "full", "direct": "full"}          # no Forms row
+    assert of(forms=forms(is_manager=True), direct=direct("rm")) == {"tracker": "read", "cp": "read", "direct": "full"}
+    for kw in (dict(forms=forms(is_manager=True)), dict(forms=forms(is_top_manager=True)), dict(direct=direct("manager")), dict(direct=direct("admin")),
+               dict(cp=cp("manager")), dict(cp=cp("viewer")), dict(cp={**cp("admin"), "kind": "admin"}), dict(tracker={"role": "commenter"})):
+        assert of(**kw) == {"tracker": "read", "cp": "read"}, kw
+    for given, want in (({}, {}), ({"cp": "read"}, {"cp": "read"})):
+        p = person(forms=forms(access=given), direct=direct("rm"), cp=cp("rm"))
+        assert {k: at for k in access.SETTINGS if (at := access.granted(p, k))} == want
+
+
 def test_levels():
     rm = person(forms=forms(access=None))
-    assert access.levels(rm) == {"home": "read", "units": "read", "visits": "read", "price_checks": "read", "performance": "read"}
+    assert access.levels(rm) == {"home": "read", "units": "full", "visits": "full", "price_checks": "full", "performance": "full"}
     assert access.level(person(forms=forms(access={})), "units") is None               # saved, nothing given
     assert access.level(person(forms=forms(access={})), "home") == "read"              # always on
     m = person(forms=forms(access={"tracker": "full", "match_review": "full", "logs": "full"}))
@@ -335,6 +353,24 @@ def test_granted_approvals_are_company_wide():
     assert all(client.get(u, headers=h).status_code == 403 for u in ("/api/units", "/api/units/FU0", "/api/visits", "/api/performance", "/api/price-checks"))
 
 
+def test_an_rm_saves_on_their_own_dashboards():
+    """Signed in, nothing set on the Users page: an RM saves in the apps they are an RM of, on their own flats. A manager still only looks."""
+    seed_world()
+    seed_forms_user("lead@openhouse.in", name="Lead L", is_manager=True, managed_team=Json(["Asha K"]))
+    seed_direct_user("dm@openhouse.in", role="manager", name="Direct Manager", cities=["Noida"])
+    refresh_flats()
+    def ask(who, method, url, body):
+        r = client.open(url, method=method, json=body, headers=bearer_for(f"{who}@openhouse.in"))
+        return r.status_code, (r.get_json() or {}).get("error")
+    look = (403, config.READ_ONLY_TEXT)
+    slots, note = {"presets": [{"name": "Mine", "filters": {}}, None, None]}, {"note": "Called the seller"}
+    for who, direct, cp in (("rm", (200, None), (403, "No CP Inventory access")), ("cprm", (403, "No Direct Inventory access"), (200, None)),
+                            ("dm", (403, "No Direct Inventory access"), (403, "No CP Inventory access")), ("boss", (403, "No Direct Inventory access"), look)):
+        assert (ask(who, "PUT", "/api/direct/presets", slots), ask(who, "PUT", "/api/cp/presets", slots)) == (direct, cp), who
+    assert ask("poc", "POST", "/api/notes/FU0", note) == (200, None) and ask("poc", "POST", "/api/notes/FU1", note) == (403, "Not your flat: FU1")
+    assert ask("lead", "POST", "/api/notes/FU0", note) == ask("rm", "POST", "/api/notes/FU0", note) == look       # rm has no Forms row
+
+
 def test_refresh_is_admin_only():
     from backend.api import units as api_units
     throwaway.reset()
@@ -350,10 +386,11 @@ def test_refresh_is_admin_only():
 
 
 def test_every_write_needs_full():
-    """Every write route of ours, for someone on the defaults, someone given Read everywhere and someone given Full everywhere: refused
-    with the page's own answer, or on to the route's own rules. A new route is in here by itself."""
+    """Every write route of ours, for an RM and a manager on the defaults, someone given Read everywhere and someone given Full everywhere:
+    refused with the page's own answer, or on to the route's own rules. A new route is in here by itself."""
     throwaway.reset()
     seed_forms_user("rm@openhouse.in", name="Ravi")
+    seed_forms_user("mgr@openhouse.in", name="Mona", is_manager=True)
     seed_forms_user("read@openhouse.in", name="Reader", is_manager=True, supplycrm_access=dict.fromkeys(access.SETTINGS, "read"))
     seed_forms_user("full@openhouse.in", name="Fuller", is_manager=True, supplycrm_access=dict.fromkeys(access.SETTINGS, "full"))
     seed_forms_user("ad@openhouse.in", name="Ad", is_admin=True)
@@ -363,18 +400,18 @@ def test_every_write_needs_full():
               if r.rule.startswith("/api/") and not r.rule.startswith(("/api/direct/", "/api/cp/", "/api/auth/"))]
     assert len(writes) >= 17, writes
 
-    def want(rule):       # for (defaults, Read, Full); None = past the page's check
+    def want(rule):       # for (an RM's defaults, a manager's, Read, Full); None = past the page's check
         if rule == "/api/units/refresh":
-            return ("forbidden",) * 3                          # a job control: admins only
+            return ("forbidden",) * 4                          # a job control: admins only
         if rule.startswith("/api/users"):
-            return (none,) * 3                                 # never granted
+            return (none,) * 4                                 # never granted
         if rule.startswith("/api/matches"):
-            return none, text, text                            # Read is the most that can be given
-        return (none if rule.startswith(("/api/analytics", "/api/approvals")) else text), text, None
+            return none, none, text, text                      # Read is the most that can be given
+        return (none, none, text, None) if rule.startswith(("/api/analytics", "/api/approvals")) else (None, text, text, None)
     named = {"ref": "F1", "uid": "F1", "field": "pricing_comments", "name": "cp"}
     for method, rule in writes:
         url = re.sub(r"<(?:int:)?(\w+)>", lambda m: named.get(m[1], "1"), rule)
-        for who, expected in zip(("rm", "read", "full"), want(rule)):
+        for who, expected in zip(("rm", "mgr", "read", "full"), want(rule)):
             r = client.open(url, method=method, headers=bearer_for(f"{who}@openhouse.in"), json={})
             error = (r.get_json(silent=True) or {}).get("error")
             assert (r.status_code, error) == (403, expected) if expected else error not in (text, none), (method, rule, who, r.status_code, error)
@@ -409,6 +446,7 @@ if __name__ == "__main__":
     test_direct_manager_by_city()
     test_cp_rules()
     test_admin_sees_all_and_pages()
+    test_defaults()
     test_levels()
     test_settings()
     test_section_rows()
@@ -417,6 +455,7 @@ if __name__ == "__main__":
     test_cp_team_recursive()
     test_every_list_matches_its_scope()
     test_granted_approvals_are_company_wide()
+    test_an_rm_saves_on_their_own_dashboards()
     test_refresh_is_admin_only()
     test_every_write_needs_full()
     test_admin_sees_everything()

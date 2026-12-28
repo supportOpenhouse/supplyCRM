@@ -28,7 +28,7 @@ def _body() -> dict:
 def listing():
     return jsonify({"people": svc.listing(),
                     "settings": [{"key": k, "label": s["label"], "max": s["max"]} for k, s in access.SETTINGS.items()],
-                    "forms": [{"key": k, "label": label} for k, label in svc.FORMS.items()],
+                    "forms": [{"key": k, "label": label} for k, label in svc.FORMS.items()], "defaults": svc.defaults(),
                     "can_save": access.level(g.user["person"], "users") == "full" and not g.get("view_by")})
 
 

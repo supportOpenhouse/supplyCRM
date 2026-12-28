@@ -1,7 +1,7 @@
 """What a person may open and change (level) and which flats they see (sees). Reads people.who's dict; the only query is the CP team.
 
 A page's level is None (hidden), "read" or "full" (may also save, through that page's own rules). Admins have everything. Everyone
-else has what their Forms row's supplycrm_access gives them per SETTING, set by an admin; never set = DEFAULTS. Direct's and CP's
+else has what their Forms row's supplycrm_access gives them per SETTING, set by an admin; never set = defaults(). Direct's and CP's
 pages also need the person's own row in that section, because the copied code there runs as that row.
 
 A flat is seen when ANY of the person's sections finds one of its records (an admin sees everything):
@@ -46,7 +46,6 @@ SETTINGS: dict[str, dict] = {
     "analytics": _setting("Analytics", "analytics"),
     "logs": _setting("Logs", "logs"),
 }
-DEFAULTS = {"tracker": "read", "cp": "read"}
 _SETTING_OF = {page: key for key, s in SETTINGS.items() for page in s["pages"]}
 PAGES = ("home", *_SETTING_OF, "users")        # home: everyone; users: admins. Neither is a setting.
 
@@ -60,12 +59,19 @@ def is_manager(p: dict) -> bool:
     return bool(f and (f["is_manager"] or f["is_top_manager"]))
 
 
+def defaults(p: dict) -> dict[str, str]:
+    """What someone has whose access was never set: Full on each dashboard they are an RM of, by that app's own role (user, Dec 28;
+    Forms' for the Supply Tracker). Else Read on the Supply Tracker and CP Inventory, and no Direct Inventory."""
+    rm_of = {"tracker": p["forms"] and not is_manager(p), **{k: p[k] and p[k]["role"] == "rm" for k in ("direct", "cp")}}
+    return {"tracker": "read", "cp": "read", **{k: "full" for k, rm in rm_of.items() if rm}}
+
+
 def granted(p: dict, setting: str) -> str | None:
     """None, "read" or "full" on a setting, before the row a section needs (level)."""
     if people.is_admin(p):
         return "full"
     f = p["forms"]
-    given = DEFAULTS if f is None or f["access"] is None else f["access"]
+    given = defaults(p) if f is None or f["access"] is None else f["access"]
     return {"read": "read", "full": SETTINGS[setting]["max"]}.get(given.get(setting))      # anything else stored = hidden
 
 

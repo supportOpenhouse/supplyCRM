@@ -180,8 +180,8 @@ PRESETS = {"presets": [None, None, None]}
 
 
 def test_levels():
-    """Hidden = 403 on everything; read (also the default for a CP row nobody has set) = GET only; full = writes too, and then CP's own
-    role rules decide. CP-signed tokens (partners, behind CP_PARTNER_API) are CP's own and not under it."""
+    """Hidden = 403 on everything; read = GET only; full = writes too, and then CP's own role rules decide. Set by nobody = full for a CP RM,
+    read for the rest of the staff. CP-signed tokens (partners, behind CP_PARTNER_API) are CP's own and not under it."""
     throwaway.reset()
     staff = {"rm": {}, "mgr": {"is_manager": True}, "viewer": {"is_viewer": True}}
     for n, (role, flags) in enumerate(staff.items()):
@@ -195,12 +195,12 @@ def test_levels():
     for role in staff:
         for method, path, body in [("GET", "presets", None), ("GET", "test-any", None), *writes]:
             assert call(method, path, f"{role}.hidden@openhouse.in", body) == NO_ACCESS, (role, method, path)
-    for email in [f"{role}.{level}@openhouse.in" for role in staff for level in ("unset", "read")] + ["cpadmin@openhouse.in"]:
+    for email in [f"{who}@openhouse.in" for who in ("rm.read", "mgr.read", "viewer.read", "mgr.unset", "viewer.unset", "cpadmin")]:
         for method, path, body in writes:
             assert call(method, path, email, body) == READ_ONLY, (email, method, path)
         assert call("GET", "presets", email)[1]["presets"] == [None, None, None] and call("GET", "test-staff", email)[0] == 200, email
-    for role in staff:
-        email = f"{role}.full@openhouse.in"
+    for role, level in [*((role, "full") for role in staff), ("rm", "unset")]:
+        email = f"{role}.{level}@openhouse.in"
         assert call("PUT", "presets", email, PRESETS)[1]["presets"] == [None, None, None] and call("POST", "test-any-write", email)[0] == 200, role
         want = (403, {"error": "Viewers have read-only access"}) if role == "viewer" else (200, {"ok": True})
         assert call("POST", "test-acting", email) == want, role
