@@ -22,7 +22,7 @@ client = app.test_client()
 
 def forms(**kw):
     """A Forms row as people.who returns it; access None = never set."""
-    return {"id": 1, "name": "P", "is_admin": False, "is_super": False, "is_manager": False, "is_top_manager": False, "managed_team": [], "access": None, **kw}
+    return {"id": 1, "name": "P", "is_admin": False, "is_super": False, "is_manager": False, "is_top_manager": False, "managed_team": [], "access": None, "allowed_forms": [], **kw}
 
 
 def person(direct=None, forms=None, tracker=None, cp=None, name="P"):
@@ -135,7 +135,7 @@ def test_admin_sees_all_and_pages():
         assert access.levels(p) == TRACKER_READ and access.pages(p) == sorted(TRACKER_READ), p
     cp = person(cp={"kind": "rm", "id": 1, "role": "manager", "city": None})
     assert access.levels(cp) == {**TRACKER_READ, "cp_submissions": "read"}
-    assert {p for p in access.PAGES if not p.startswith(("direct_", "cp_"))} == {
+    assert {p for p in access.PAGES if not p.startswith(("direct_", "cp_", "forms_"))} == {
         "home", "units", "visits", "price_checks", "performance", "analytics", "approvals", "payouts", "partners", "match_review", "logs", "users"}
 
 
@@ -179,7 +179,7 @@ def test_settings():
     assert list(access.SETTINGS) == ["tracker", "direct", "cp", "match_review", "approvals", "payouts", "partners", "analytics", "logs"]
     assert [k for k, s in access.SETTINGS.items() if s["max"] == "read"] == ["match_review"]
     in_settings = [p for s in access.SETTINGS.values() for p in s["pages"]]
-    assert sorted([*in_settings, "home", "users"]) == sorted(access.PAGES)             # every page in exactly one setting
+    assert sorted([*in_settings, *access.FORMS, "home", "users"]) == sorted(access.PAGES)     # every page in exactly one setting; the forms go by allowed_forms
 
 
 def test_section_rows():
@@ -405,6 +405,10 @@ def test_every_write_needs_full():
             return ("forbidden",) * 4                          # a job control: admins only
         if rule.startswith("/api/users"):
             return (none,) * 4                                 # never granted
+        if rule.startswith("/api/forms/"):
+            return (none,) * 4                                 # by Forms' own allowed_forms, and closed until FORMS_OPEN (test_forms_base)
+        if rule.startswith("/api/external/"):
+            return (None,) * 4                                 # the portals' own key, no person
         if rule.startswith("/api/matches"):
             return none, none, text, text                      # Read is the most that can be given
         return (none, none, text, None) if rule.startswith(("/api/analytics", "/api/approvals")) else (None, text, text, None)

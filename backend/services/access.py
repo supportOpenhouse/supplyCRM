@@ -47,7 +47,11 @@ SETTINGS: dict[str, dict] = {
     "logs": _setting("Logs", "logs"),
 }
 _SETTING_OF = {page: key for key, s in SETTINGS.items() for page in s["pages"]}
-PAGES = ("home", *_SETTING_OF, "users")        # home: everyone; users: admins. Neither is a setting.
+# Supply Forms (backend/forms/): page -> its key in the person's Forms allowed_forms, set on the Users page ("Forms they can fill"), not a
+# setting. None = everyone with a Forms row. '*' = all of them.
+FORMS: dict[str, str | None] = {"forms_visit": "visit", "forms_token_request": "token-request",
+                                "forms_co_owner": "ama-details", "forms_final": "final", "forms_my_properties": None, "forms_admin": "admin_p"}
+PAGES = ("home", *_SETTING_OF, *FORMS, "users")        # home: everyone; users: admins. Neither is a setting.
 
 TEAM_SQL = """WITH RECURSIVE team(id) AS (SELECT id FROM rms WHERE id = %s
               UNION SELECT r.id FROM rms r JOIN team t ON t.id = ANY(r.manager_ids)) SELECT id FROM team"""
@@ -82,6 +86,13 @@ def level(p: dict, page: str) -> str | None:
         return "read"
     if page == "users":         # admins look; saving is for Forms' super users, Forms' own rule
         return ("full" if p["forms"]["is_super"] or p["email"] in config.SUPER_ADMINS else "read") if admin else None
+    if page in FORMS:           # until the forms open here, admins look at them and nobody else sees them
+        if admin:
+            return "full" if config.FORMS_OPEN else "read"
+        given = p["forms"]["allowed_forms"] if p["forms"] else None
+        if not config.FORMS_OPEN or given is None or not (FORMS[page] is None or "*" in given or FORMS[page] in given):
+            return None
+        return "read" if page == "forms_admin" else "full"      # Forms: the panel is look-only for anyone but an admin
     setting = _SETTING_OF[page]
     if setting in ("direct", "cp"):
         row = p[setting]

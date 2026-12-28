@@ -5,7 +5,7 @@ services:
     region: singapore
     plan: standard
     rootDir: backend
-    buildCommand: pip install -r requirements.txt
+    buildCommand: pip install -r requirements.txt && PLAYWRIGHT_BROWSERS_PATH=0 python -m playwright install --only-shell chromium   # draws the Supply Forms PDFs
     startCommand: gunicorn wsgi:app --bind 0.0.0.0:$PORT --workers 2 --worker-class gthread --threads 4 --timeout 180 --keep-alive 65
     healthCheckPath: /api/health
     envVars:
@@ -124,6 +124,26 @@ services:
       - key: SYNC_SECRET_TOKEN   # X-Sync-Token on /api/cp/sync/*; unset = 503
         sync: false
       - key: RELAY_API_KEY   # X-API-Key on /api/cp/relay/submissions/on-behalf; unset = 503
+        sync: false
+      # Supply Forms (/api/forms/*, /api/external/*; docs/phase4-cutover.md). INTERNAL_API_KEY above is the key the external visit API asks for.
+      - key: PLAYWRIGHT_BROWSERS_PATH   # the browser lives inside the installed package, so Render keeps it after the build
+        value: "0"
+      - key: FORMS_GOOGLE_CLIENT_SECRET   # Forms' GOOGLE_CLIENT_SECRET; GOOGLE_OAUTH_CLIENT_ID above = Forms' GOOGLE_CLIENT_ID. Set = sign-in asks for Gmail and Calendar
+        sync: false
+      # The forms and their mails, WhatsApp and calendar are ON in the code for this web service (config.LIVE_WEB): no variable.
+      - key: GOOGLE_VISION_API_KEY   # reads a cheque's photo; copy from Forms
+        sync: false
+      - key: OPENHOUSE_TMD_SELLER_KYC_JSON   # the private KYC bucket's service account; copy from Forms
+        sync: false
+      - key: SELLER_KYC_BUCKET   # only if Forms sets it
+        sync: false
+      - key: INTERAKT_API_KEY   # WhatsApp; copy from Forms
+        sync: false
+      - key: TEST_GMAIL_TO   # where the test flats' messages go (never the real people); unset = nowhere
+        sync: false
+      - key: TEST_WHATSAPP_TO
+        sync: false
+      - key: TEST_CALENDAR_TO
         sync: false
   - type: cron
     name: supply-crm-price-checks

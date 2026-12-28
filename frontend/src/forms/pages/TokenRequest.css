@@ -1,0 +1,15 @@
+/* Form 3 (TokenRequest.jsx): what the kit has no class for. */
+.fm-three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: end; }
+.fm-section input[readonly] { background: var(--surface-2); color: var(--text-2); }
+.fm-check { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; cursor: pointer; }
+.fm-more summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+.fm-more h4 { margin: 16px 0 6px; font-size: 13px; }
+.fm-rows { display: grid; grid-template-columns: minmax(110px, 180px) 1fr; gap: 6px 14px; margin: 0; font-size: 13px; }
+.fm-rows dt { color: var(--text-muted); }
+.fm-rows dd { margin: 0; overflow-wrap: anywhere; }
+.fm-mail { font-size: 13px; line-height: 1.6; max-height: 60vh; overflow-y: auto; }
+.fm-mail p { margin: 0 0 10px; overflow-wrap: anywhere; }
+.fm-pre { white-space: pre-wrap; }
+.fm-name { padding: 12px; margin-bottom: 14px; border-radius: var(--r-sm); background: var(--brand-softer); text-align: center; font-size: 16px; font-weight: 700; }
+.fm-ask { display: grid; gap: 10px; }
+@media (max-width: 480px) { .fm-three { gap: 10px; } .fm-rows { grid-template-columns: 110px 1fr; } }

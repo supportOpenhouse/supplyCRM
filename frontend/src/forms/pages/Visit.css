@@ -1,0 +1,13 @@
+/* Form 2: filled on a phone at the flat, so everything is thumb size there. */
+.fm-steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; scroll-margin-top: 16px; }
+.fm-steps button { min-height: 44px; padding: 6px 4px; font-size: 13px; font-weight: 600; color: var(--text-muted); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-sm); }
+.fm-steps button.done { color: var(--green-fg); background: var(--green-bg); }
+.fm-steps button.on { color: #fff; background: var(--brand); border-color: var(--brand); }
+.fm-summary-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
+.fm-summary-head h3 { margin: 0; }
+@media (max-width: 720px) {
+  .fm-page .pill, .fm-page [class^='btn-'] { min-height: 44px; }
+  .fm-page :is(input, select) { min-height: 44px; }
+  .fm-page .sms-input { min-height: 26px; }
+  .fm-page .fm-upload img { width: 96px; height: 72px; }
+}

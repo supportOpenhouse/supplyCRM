@@ -79,12 +79,15 @@ export function AuthProvider({ children }) {
     return () => window.removeEventListener('auth:expired', onExpired);
   }, []);
 
-  async function loginWithGoogle(idToken) {
-    const r = await api.post('/api/auth/google', { id_token: idToken });
+  async function login(path, body) {
+    const r = await api.post(path, body);
     localStorage.setItem('scrm_token', r.token);
     setAuthToken(r.token);
     signIn(r.user);
+    return r;
   }
+  const loginWithGoogle = (idToken) => login('/api/auth/google', { id_token: idToken });
+  const loginWithCode = (code) => login('/api/auth/google/code', { code });     // through Supply Forms' Google client (pages/Login.jsx)
 
   function logout() {
     runCurtain('out', user?.name);
@@ -98,7 +101,7 @@ export function AuthProvider({ children }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, loading, error, loginWithGoogle, logout }}>
+    <AuthContext.Provider value={{ user, loading, error, loginWithGoogle, loginWithCode, logout }}>
       {children}
       {transition && (
         <div className={`welcome-curtain ${transition}`} aria-hidden="true">

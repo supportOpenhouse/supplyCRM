@@ -129,7 +129,7 @@ def test_the_list():
     assert by[ids["sita"]]["access"] == by[ids["sita"]]["levels"] == {"tracker": "full", "logs": "read"}
     assert by[ids["gone"]]["levels"] == {"tracker": "read", "cp": "read"}                                   # what they'd have if active
     assert d["settings"] == [{"key": k, "label": s["label"], "max": s["max"]} for k, s in access.SETTINGS.items()] and {"key": "match_review", "label": "Match review", "max": "read"} in d["settings"]
-    assert [(f["key"], f["label"]) for f in d["forms"]] == [("schedule", "Schedule"), ("visit", "Audit"), ("token-request", "Token Req"),
+    assert [(f["key"], f["label"]) for f in d["forms"]] == [("visit", "Audit"), ("token-request", "Token Req"),
                                                             ("ama-details", "Co-owner & Loan"), ("final", "Key Handover"), ("admin_p", "Admin Panel")]
 
 
@@ -243,7 +243,7 @@ def test_allowed_forms():
     of = lambda new, **kw: set(saved(ids["ravi"], {"allowed_forms": new}, **kw)["allowed_forms"])
     assert of(["visit", "final"]) == {"visit", "final", "token-deal", "cp-bill"}                                        # left out
     assert of(["visit", "token-deal", "cp-bill"]) == {"visit", "token-deal", "cp-bill"}                                 # sent back
-    assert of(["schedule"], seen={"allowed_forms": ["visit"]}) == {"schedule", "token-deal", "cp-bill"}                 # not shown either
+    assert of(["token-request"], seen={"allowed_forms": ["visit"]}) == {"token-request", "token-deal", "cp-bill"}                 # not shown either
     assert of([]) == {"token-deal", "cp-bill"}
     assert row(ids["ravi"])["allowed_forms"] == ["token-deal", "cp-bill"]
     assert of(["*", "visit"]) == {"*"} and row(ids["ravi"])["allowed_forms"] == ["*"]                                   # as Forms' own editor stores it

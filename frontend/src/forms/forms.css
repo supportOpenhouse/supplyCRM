@@ -1,0 +1,35 @@
+/* Supply Forms' pages (kit.jsx). Colours, inputs, cards and buttons are the app's own (../styles.css); this is only the layout. */
+.fm-page { max-width: 980px; margin: 0 auto; }
+.fm-page .read-only, .fm-page fieldset { min-width: 0; }
+.fm-pick { padding: 18px 22px; }
+.fm-section .form-grid { gap: 16px; }
+.fm-field { min-width: 0; }
+.fm-label { display: block; font-size: 12px; font-weight: 600; color: var(--text-2); margin-bottom: 5px; }
+.fm-hint { display: block; font-size: 12px; margin: 5px 0 0; }
+.fm-section > .fm-hint { margin: -10px 0 14px; }
+.fm-error { display: block; font-size: 12px; margin-top: 5px; color: var(--red-fg); }
+.fm-bad :is(input, select, textarea, .sms-control) { border-color: var(--red); }
+.fm-section textarea { border-radius: var(--r); }
+.fm-pills { display: flex; flex-wrap: wrap; gap: 8px; }
+.fm-upload { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.fm-upload img { width: 64px; height: 48px; object-fit: cover; border-radius: 8px; display: block; }
+.fm-upload label, .fm-photos label { margin: 0; cursor: pointer; }
+.fm-photos { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.fm-photo { position: relative; }
+.fm-photo a { width: 96px; height: 72px; display: grid; place-items: center; background: var(--surface-2); border-radius: 8px; overflow: hidden; font-size: 12px; }
+.fm-photo img { width: 100%; height: 100%; object-fit: cover; }
+.fm-photo button { position: absolute; top: -6px; right: -6px; width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface); color: var(--text); line-height: 1; }
+.fm-actions { position: sticky; bottom: -24px;   /* .main's own padding */  z-index: 5; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; padding: 12px 0; background: var(--bg); }
+@media (max-width: 720px) {
+  .fm-section, .fm-pick { padding: 16px; }
+  .fm-page input, .fm-page select, .fm-page textarea { font-size: 16px; }   /* under 16px an iPhone zooms in on every field */
+  .fm-actions > * { flex: 1 1 auto; justify-content: center; }
+}
+.fm-picked .sms-input::placeholder { color: var(--text); opacity: 1; }   /* the select shows the picked value as its placeholder */
+.fm-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 14px; }
+.fm-facts > div { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.fm-facts span { display: block; font-size: 12px; font-weight: 500; color: var(--text-muted); }
+.fm-uid { font-size: 20px; font-weight: 700; }
+.fm-done { text-align: center; }
+.fm-done .fm-facts { text-align: left; margin: 18px 0; }
+.fm-done .fm-actions { position: static; background: none; justify-content: center; }

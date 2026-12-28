@@ -20,6 +20,7 @@ from .. import config
 from ..db import get_conn
 from ..services import access, people
 from ..services.activity import log as log_activity
+from ..forms import google as forms_google
 
 bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 
@@ -78,6 +79,34 @@ def google_login():
     except ValueError as e:
         return jsonify({"error": f"invalid id_token: {e}"}), 401
 
+    return _signed_in(info)
+
+
+@bp.get("/google/client")
+def google_client():
+    """What the login page needs for Forms' Google client; {} while it isn't set up: then the page uses the plain Google button."""
+    return jsonify({"client_id": config.GOOGLE_OAUTH_CLIENT_ID, "scope": " ".join(forms_google.SCOPES)} if forms_google.configured() else {})
+
+
+@bp.post("/google/code")
+def google_code():
+    """Sign-in through Forms' Google client: {code} from Google's redirect to our /login page. Also keeps the person's Gmail and Calendar
+    permission, which the forms' mails and Transaction Management's staff mails are sent with (forms/google.py)."""
+    code = (request.get_json(silent=True) or {}).get("code")
+    if not code or not forms_google.configured():
+        return jsonify({"error": "Google sign-in is not set up"}), 400
+    tokens = forms_google.exchange(code, config.FRONTEND_ORIGIN.rstrip("/") + "/login")
+    if not tokens:
+        return jsonify({"error": "Google didn't accept this sign-in. Please try again."}), 401
+    try:
+        info = id_token.verify_oauth2_token(tokens["id_token"], google_requests.Request(), config.GOOGLE_OAUTH_CLIENT_ID)
+    except ValueError as e:
+        return jsonify({"error": f"invalid id_token: {e}"}), 401
+    return _signed_in(info, tokens)
+
+
+def _signed_in(info: dict, tokens: dict | None = None):
+    """Google says who it is: our own rules, then our token."""
     email = (info.get("email") or "").lower()
     if not email or not info.get("email_verified"):
         return jsonify({"error": "email not verified"}), 401
@@ -104,7 +133,10 @@ def google_login():
             )
     finally:
         conn.close()
-    return jsonify({"token": _issue_jwt(user), "user": _public_user(user)})
+    out = {"token": _issue_jwt(user), "user": _public_user(user)}
+    if tokens and person["forms"] and not forms_google.remember(email, tokens):
+        out["google_missing"] = True        # they left Gmail unticked: signed in, but no form mail can go out from their account
+    return jsonify(out)
 
 
 READS = ("GET", "HEAD", "OPTIONS")

@@ -75,7 +75,8 @@ def test_me_reads_the_database():
     throwaway.reset()
     d = seed_direct_user("b@openhouse.in", role="rm", cities=["Noida"], name="Bee")
     seed_forms_user("b@openhouse.in", name="Forms name", is_admin=True)
-    everything = {**{p: "full" for p in access.PAGES}, "home": "read", "users": "read", "cp_submissions": "read"}    # no CP row: look only
+    everything = {**{p: "full" for p in access.PAGES}, "home": "read", "users": "read", "cp_submissions": "read",    # no CP row: look only
+                  **{p: "read" for p in access.FORMS}}      # the forms haven't opened here yet
     tok = auth._issue_jwt({"email": "b@openhouse.in", "name": "Old name"})
     user = client.get("/api/auth/me", headers=bearer(tok)).get_json()["user"]
     assert user == {"id": d["id"], "email": "b@openhouse.in", "name": "Bee", "role": "admin", "cities": ["Noida"], "pages": sorted(access.PAGES), "access": everything, "read_only": config.READ_ONLY_TEXT, "super_admin": False, "viewing_as": False, "token_approver": False}, user

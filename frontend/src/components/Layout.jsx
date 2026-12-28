@@ -11,11 +11,12 @@ import { IconHome, IconVisit, IconQualified, IconToken, IconUsers, IconTicketTag
 import * as Icons from './icons.jsx';
 import { DIRECT_PAGES, directTitle } from '../direct/pages.js';
 import { CP_PAGES, cpTitle } from '../cp/pages.js';
+import { FORMS_PAGES, formsTitle } from '../forms/pages.js';
 import * as CpIcons from '../cp/components/icons.jsx';
 
 // Modules ported from Direct / CP portals get a nav entry + TITLES key here. Also read by pages/Profile.jsx.
 export const TITLES = { home: 'Home', units: 'Supply Tracker', visits: 'Visits', 'price-checks': 'Price checks', 'match-review': 'Match review', approvals: 'Approvals', payouts: 'CP payouts', partners: 'Channel partners', performance: 'Performance', analytics: 'Analytics', logs: 'Logs', users: 'Users', profile: 'My Profile' };
-// Pages that cover every app: in the main sidebar, and in the Direct and CP tabs too, under that tab's address (/direct/logs, /cp/users),
+// Pages that cover every app: in the main sidebar, and in the Direct, CP and Forms tabs too, under that tab's address (/direct/logs, /cp/users),
 // so its sidebar stays. Routes: App.jsx.
 const SHARED = [{ to: '/logs', page: 'logs', label: 'Logs', Icon: IconLogs }, { to: '/users', page: 'users', label: 'Users', Icon: IconUser }];
 // The Direct Inventory section's sidebar entries (direct/pages.js). `mirror`: Direct flips its chat-bubble icon for the Call Log.
@@ -26,6 +27,8 @@ const DIRECT_NAV = DIRECT_PAGES.filter((p) => p.nav).map(({ path, page, nav }) =
 });
 // The CP Inventory section's sidebar entries (cp/pages.js), with CP's own icons.
 const CP_NAV = CP_PAGES.filter((p) => p.nav).map(({ path, page, nav }) => ({ to: path, page, label: nav.label, Icon: CpIcons[nav.icon] }));
+// The Supply Forms section's sidebar entries (forms/pages.js).
+const FORMS_NAV = FORMS_PAGES.map(({ path, page, title, icon }) => ({ to: path, page, label: title, Icon: Icons[icon] }));
 
 function initials(name, email) {
   const s = (name || (email || '').split('@')[0] || '').trim();
@@ -55,8 +58,8 @@ export default function Layout() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('scrm_sidebar_collapsed') === '1');
   const seg = loc.pathname.split('/')[1] || '';
-  const shared = SHARED.find((i) => loc.pathname === `/${seg}${i.to}`);      // a shared page shown in the Direct or CP tab
-  const title = shared ? shared.label : seg === 'direct' ? directTitle(loc.pathname) : seg === 'cp' ? cpTitle(loc.pathname) : TITLES[seg] || 'Supply CRM';
+  const shared = SHARED.find((i) => loc.pathname === `/${seg}${i.to}`);      // a shared page shown in another app's tab
+  const title = shared ? shared.label : seg === 'direct' ? directTitle(loc.pathname) : seg === 'cp' ? cpTitle(loc.pathname) : seg === 'forms' ? formsTitle(loc.pathname) : TITLES[seg] || 'Supply CRM';
 
   function toggleCollapse() {
     setCollapsed((c) => { const n = !c; localStorage.setItem('scrm_sidebar_collapsed', n ? '1' : '0'); return n; });
@@ -97,7 +100,7 @@ export default function Layout() {
       </a>
     );
   };
-  const apps = [appTab('CP Inventory', CP_NAV, CpIcons.IconBoard), appTab('Direct Inventory', DIRECT_NAV, IconHome)].filter(Boolean);
+  const apps = [appTab('CP Inventory', CP_NAV, CpIcons.IconBoard), appTab('Direct Inventory', DIRECT_NAV, IconHome), appTab('Supply Forms', FORMS_NAV, IconTasks)].filter(Boolean);
 
   return (
     <div className={`app-shell ${collapsed ? 'collapsed' : ''}`}>
@@ -116,7 +119,7 @@ export default function Layout() {
         </button>
 
         <nav className="sidebar-nav">
-          {seg === 'direct' ? section('Direct Inventory', DIRECT_NAV) : seg === 'cp' ? section('CP Inventory', CP_NAV) : (<>
+          {seg === 'direct' ? section('Direct Inventory', DIRECT_NAV) : seg === 'cp' ? section('CP Inventory', CP_NAV) : seg === 'forms' ? section('Supply Forms', FORMS_NAV) : (<>
           {section('Work', [
             { to: '/home', page: 'home', label: 'Home', Icon: IconHome },
             { to: '/units', page: 'units', label: 'Supply Tracker', Icon: IconTicketTag },
@@ -136,7 +139,7 @@ export default function Layout() {
           ])}
           {apps.length > 0 && (<><div className="sidebar-section-label">Inventory</div>{apps}</>)}
           </>)}
-          {(seg === 'direct' || seg === 'cp') && section('All apps', SHARED.map((i) => ({ ...i, to: `/${seg}${i.to}` })))}
+          {(seg === 'direct' || seg === 'cp' || seg === 'forms') && section('All apps', SHARED.map((i) => ({ ...i, to: `/${seg}${i.to}` })))}
         </nav>
 
         <div className="sidebar-foot">

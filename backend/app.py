@@ -15,7 +15,7 @@ from flask.json.provider import DefaultJSONProvider
 from flask_compress import Compress
 from flask_cors import CORS
 
-from . import config, cp, direct
+from . import config, cp, direct, forms
 from .api import analytics as analytics_api
 from .api import approvals as approvals_api
 from .api import auth as auth_api
@@ -108,6 +108,7 @@ def create_app() -> Flask:
     app.register_blueprint(users_api.bp)
     direct.register(app)
     cp.register(app)
+    forms.register(app)
 
     # The slow caches are kept warm per worker by gunicorn.conf.py (post_worker_init), never here: see there.
     return app

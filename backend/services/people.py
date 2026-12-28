@@ -51,7 +51,7 @@ def who(email: str) -> dict | None:
     with ThreadPoolExecutor(3) as at_once:      # every request asks this: wait for the slowest database, not for all three in turn
         d, tf, c = at_once.submit(direct_user, email), at_once.submit(_rows, get_props_conn, [
             "SELECT name, role FROM dashboard_users WHERE lower(email) = %s ORDER BY id LIMIT 1",
-            "SELECT id, name, is_active, is_admin, is_super, is_manager, is_top_manager, managed_team, supplycrm_access FROM users "
+            "SELECT id, name, is_active, is_admin, is_super, is_manager, is_top_manager, managed_team, supplycrm_access, allowed_forms FROM users "
             "WHERE lower(email) = %s ORDER BY is_active IS TRUE DESC, id LIMIT 1"], email), at_once.submit(cp_user, email)
     d, (t, f), c = d.result(), tf.result(), c.result()
     if f and not f["is_active"]:
@@ -65,7 +65,7 @@ def who(email: str) -> dict | None:
         "direct": {"id": d["id"], "role": d["role"], "cities": d["cities"]} if d else None,
         "tracker": {"role": t["role"]} if t else None,
         "forms": {"id": f["id"], "name": f["name"], "is_admin": bool(f["is_admin"] or f["is_super"]), "is_super": bool(f["is_super"]), "is_manager": bool(f["is_manager"]),
-                  "is_top_manager": bool(f["is_top_manager"]), "managed_team": f["managed_team"], "access": f["supplycrm_access"]} if f else None,
+                  "is_top_manager": bool(f["is_top_manager"]), "managed_team": f["managed_team"], "access": f["supplycrm_access"], "allowed_forms": f["allowed_forms"] or []} if f else None,
         "cp": cp,
     }
 

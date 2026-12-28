@@ -28,6 +28,16 @@ JWT_SECRET            = os.environ.get("JWT_SECRET", "")
 JWT_ALGORITHM         = "HS256"
 JWT_EXPIRY_HOURS      = 24 * 7
 GOOGLE_OAUTH_CLIENT_ID = os.environ.get("GOOGLE_OAUTH_CLIENT_ID", "")
+# Supply Forms (backend/forms/). The secret of the Google client above (Forms' own, GOOGLE_OAUTH_CLIENT_ID): set = sign-in also asks for Gmail and Calendar.
+FORMS_GOOGLE_CLIENT_SECRET = os.environ.get("FORMS_GOOGLE_CLIENT_SECRET", "").strip()
+# Hard-coded on (user, Dec 28): the forms save, the external visit API answers, and the forms' mails, WhatsApp and calendar go out (senders.py), on our
+# Render WEB service (Render sets both names itself). Not on a laptop: localhost uses the production databases. Not on the crons: reminders keep SEND_WHATSAPP.
+LIVE_WEB              = os.environ.get("RENDER") == "true" and os.environ.get("RENDER_SERVICE_TYPE") == "web"
+FORMS_OPEN            = LIVE_WEB or os.environ.get("FORMS_OPEN") == "1"      # the variable is for staging on fake data
+FORMS_EXTERNAL_KEY    = os.environ.get("INTERNAL_API_KEY", "").strip()   # X-Internal-Key of /api/external/*, the same key Direct and CP send Forms
+GOOGLE_VISION_API_KEY = os.environ.get("GOOGLE_VISION_API_KEY", "").strip()     # reads a cheque's photo
+OPENHOUSE_TMD_SELLER_KYC_JSON = os.environ.get("OPENHOUSE_TMD_SELLER_KYC_JSON", "").strip()   # service account of the private KYC bucket
+SELLER_KYC_BUCKET     = os.environ.get("SELLER_KYC_BUCKET", "openhouse-tmd-seller-kyc").strip()
 ALLOWED_EMAIL_DOMAIN  = os.environ.get("ALLOWED_EMAIL_DOMAIN", "openhouse.in")
 
 # LOCAL ONLY: when set, POST /api/auth/dev-login signs in as this user without Google.

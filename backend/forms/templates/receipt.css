@@ -1,0 +1,66 @@
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+  :root{--ink:#1a1510;--muted:#7a6f63;--border:#ddd6cc;--bg:#faf8f5;--cream:#f4f0ea;--gold:#b8985a;--gold-light:#e8d9b5;--green:#2d5a3d;--green-light:#e8f2ec;--white:#fff;--red-light:#fdecea;--red:#b33a2e}
+  body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--ink);padding:12px 16px 16px;font-size:11.5px}
+  .page{max-width:680px;margin:0 auto}
+  .header{display:flex;align-items:center;justify-content:space-between;padding-bottom:8px;margin-bottom:8px;border-bottom:1.5px solid var(--border)}
+  .brand{display:flex;align-items:center;gap:8px}
+  .brand-name{font-size:20px;font-weight:600;letter-spacing:.04em}
+  .header-right{text-align:right}
+  .receipt-tag{font-size:9.5px;font-weight:500;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+  .receipt-date{font-size:10.5px;color:var(--muted);margin-top:2px}
+  .greeting-strip{background:var(--ink);border-radius:8px;padding:10px 14px;margin-bottom:8px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  .greeting-left .hi{font-size:19px;font-weight:400;color:var(--white)}
+  .greeting-left .sub{font-size:10.5px;color:rgba(255,255,255,.6);margin-top:3px;font-weight:300}
+  .price-block{text-align:right}
+  .price-label{font-size:8.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--gold-light);opacity:.7;margin-bottom:2px}
+  .price-val{font-size:24px;font-weight:600;color:var(--white);line-height:1}
+  .deposit-grid{display:grid;gap:6px;margin-bottom:8px}
+  .deposit-grid.cols-3{grid-template-columns:1fr 1fr 1fr}
+  .deposit-grid.cols-2{grid-template-columns:1fr 1fr}
+  .deposit-card{background:var(--white);border:1px solid var(--border);border-radius:6px;padding:8px 10px;text-align:left}
+  .deposit-card .d-label{font-size:8px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-bottom:2px;font-weight:500}
+  .deposit-card .d-val{font-size:14px;font-weight:600;color:var(--ink)}
+  .section-label{font-size:8.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);font-weight:500;margin:10px 0 4px;display:flex;align-items:center;gap:8px}
+  .section-label::after{content:'';flex:1;height:1px;background:var(--border)}
+  .field-grid{display:grid;gap:4px}.field-grid.col2{grid-template-columns:1fr 1fr}.field-grid.col3{grid-template-columns:1fr 1fr 1fr}.field-grid.col4{grid-template-columns:1fr 1fr 1fr 1fr}
+  .field{background:var(--white);border:1px solid var(--border);border-radius:5px;padding:6px 10px}
+  .field .f-label{font-size:8px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);font-weight:500;margin-bottom:3px}
+  .field .f-value{font-size:11.5px;font-weight:500;color:var(--ink);line-height:1.2}
+  .field .f-value.mono{font-family:monospace;font-size:10.5px;letter-spacing:.04em}
+  .field .f-value.empty{color:#bbb;font-weight:300;font-size:10.5px;font-style:italic}
+  .pill{display:inline-block;padding:2px 8px;border-radius:20px;font-size:9.5px;font-weight:500}
+  .pill.green{background:var(--green-light);color:var(--green)}.pill.gold{background:#fef8ec;color:#8a6a1a}.pill.red{background:var(--red-light);color:var(--red)}
+  .token-strip{background:var(--green-light);border:1.5px solid #b8d9c4;border-radius:7px;padding:8px 12px;display:flex;align-items:center;gap:10px}
+  .token-icon{width:28px;height:28px;background:var(--green);border-radius:50%;display:grid;place-items:center;flex-shrink:0}
+  .token-icon svg{width:14px;height:14px;stroke:white;fill:none;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+  .token-info{flex:1}.token-info .t-title{font-size:11.5px;font-weight:500;color:var(--green)}
+  .token-info .t-ref{font-size:10.5px;color:#4a7a5d;font-family:monospace;margin-top:2px}
+  .token-date{text-align:right;flex-shrink:0}
+  .token-date .td-label{font-size:8px;text-transform:uppercase;letter-spacing:.09em;color:#4a7a5d}
+  .token-date .td-val{font-size:13px;font-weight:600;color:var(--green);margin-top:2px}
+  .doc-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+  .doc-item{background:var(--white);border:1px solid var(--border);border-radius:5px;padding:6px 10px;display:flex;align-items:center;gap:8px;font-size:11px}
+  .doc-item.missing{border-color:#f0c4c0;background:var(--red-light);color:var(--red)}
+  .doc-box{width:12px;height:12px;border:1.5px solid var(--border);border-radius:2px;background:var(--cream);flex-shrink:0}
+  .doc-box.checked{background:var(--green);border-color:var(--green)}
+  .terms-wrap{background:var(--cream);border:1px solid var(--border);border-radius:8px;padding:16px 20px}
+  .terms-wrap h4{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:500;margin-bottom:12px}
+  .terms-list{list-style:none;display:flex;flex-direction:column;gap:10px}
+  .terms-list li{display:flex;gap:10px;font-size:12px;color:#4a4035;line-height:1.6;font-weight:300}
+  .terms-list li::before{content:'—';color:var(--gold);flex-shrink:0}
+  .footer{margin-top:10px;padding-top:10px;border-top:1px solid var(--border);display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+  .footer-brand{font-size:12px;font-weight:600;margin-bottom:3px}
+  .footer-cin{font-size:9.5px;color:var(--muted);font-weight:300;line-height:1.6}
+  .footer-note{font-size:8.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.09em;text-align:right;line-height:1.7;flex-shrink:0}
+  .print-bar{text-align:center;margin-bottom:12px}
+  .print-bar button{font-family:'DM Sans',sans-serif;padding:8px 24px;border:1.5px solid var(--border);border-radius:8px;background:var(--white);cursor:pointer;font-size:12px;font-weight:500}
+  
+  /* Layout constraints for full-page structure */
+  .page-1-content, .page-2-content {display:flex;flex-direction:column;min-height:calc(100vh - 40px)}
+  .page-1-content .p1-body, .page-2-content .p2-body {flex:1}
+  .page-1-content > .footer, .page-2-content > .footer {margin-top:auto}
+  .page-1-content .section-label,.page-1-content .field-grid,.page-1-content .doc-grid,.page-1-content .token-strip{page-break-inside:avoid}
+  
+  @media print{body{background:white;padding:12px 16px 16px}.page{max-width:100%}.print-bar{display:none!important}
+    .page-1-content, .page-2-content {min-height:calc(100vh - 28px)}
+    .field,.doc-item,.terms-wrap,.token-strip,.greeting-strip,.deposit-card{-webkit-print-color-adjust:exact;print-color-adjust:exact}@page{margin:.4cm .6cm;size:A4}}

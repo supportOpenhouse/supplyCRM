@@ -1,0 +1,27 @@
+/* The admin panel's list and its property editor. */
+.inv-table.fm-panel { min-width: 1500px; }
+.fm-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; font-size: 13px; }
+.fm-tools > :first-child { flex: 1 1 260px; }
+.fm-acts { display: inline-flex; align-items: center; gap: 8px; }
+.fm-acts .btn-link { padding: 0; }
+.fm-name { display: block; max-width: 100%; padding: 0; border: 0; background: transparent; color: var(--brand-strong); font: inherit; text-align: left; }
+.fm-editor { max-width: min(1040px, calc(100vw - 32px)); }     /* the steps line scrolls instead of widening it */
+.fm-editor-flat { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: -8px 0 14px; font-size: 13px; }
+.fm-editor .fm-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+/* 'Schedule (Form 1)' sits right under the search box */
+.fm-editor section > .edit-sec-h { margin-top: 20px; }
+.fm-editor .fm-field { font-size: 13px; overflow-wrap: anywhere; }
+.fm-editor .fm-field > input, .fm-editor .fm-field > textarea { width: 100%; }
+.fm-editor .fm-find { width: 100%; margin-top: 20px; }
+.fm-box, .fm-box + .fm-box { margin-top: 16px; }
+.fm-box { padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--r); background: var(--surface-2); font-size: 13px; }
+.us-modal .fm-box > * + * { margin-top: 8px; }
+.fm-box p { margin: 0; }
+.fm-cancel { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+.us-modal label.fm-tick, .fm-tick { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; cursor: pointer; }
+.us-modal label.fm-tick > input, .fm-tick > input { width: 16px; height: 16px; margin: 0; }
+@media (max-width: 720px) {
+  .fm-editor .fm-grid { grid-template-columns: minmax(0, 1fr); }
+  .fm-editor { --pad: 16px; }
+  .fm-editor input, .fm-editor textarea { font-size: 16px; }
+}

@@ -57,6 +57,8 @@ def use(**urls):
     # no test reaches a real service: a test that needs one of these sets its own (fake) value after use()
     config.LEGACY_SHEET_URL = config.TMD_API_URL = config.TMD_SUPPLY_KEY = config.GOOGLE_SERVICE_ACCOUNT_JSON = config.INTERAKT_API_KEY = ""
     config.CLOUDINARY_CLOUD_NAME = config.CLOUDINARY_UPLOAD_PRESET = ""
+    config.GOOGLE_OAUTH_CLIENT_ID = config.FORMS_GOOGLE_CLIENT_SECRET = config.GOOGLE_VISION_API_KEY = config.OPENHOUSE_TMD_SELLER_KYC_JSON = ""
+    config.FORMS_EXTERNAL_KEY, config.FORMS_OPEN = "", False       # a test of the forms sets FORMS_OPEN = True after use()
     # Direct's own settings (backend/direct/config.py reads every other name from ours, so those are done above)
     from backend.direct import config as direct_config
     direct_config.FORMS_APP_URL = direct_config.INTERNAL_API_KEY = direct_config.SYNC_TOKEN = direct_config.AI_CALLS_TOKEN = ""

@@ -1,0 +1,20 @@
+--- a/openhouse-forms/server.js
++++ b/openhouse-forms/server.js
+@@ -49,6 +49,17 @@
+   next();
+ });
+ 
++// The forms moved to Supply CRM: FORMS_MOVED_TO=<its address> sends every page there and refuses every save here. Unset = as before.
++// /api/external stays open (same database), so a visit booked by an app that still calls this address is not lost.
++const FORMS_MOVED_TO=(process.env.FORMS_MOVED_TO||'').replace(/\/+$/,'');
++const MOVED_PAGES={'/visit':'visit','/token-request':'token-request','/ama-details':'co-owner','/final':'key-handover','/my-properties':'my-properties','/admin':'admin'};
++if(FORMS_MOVED_TO)app.use((req,res,next)=>{
++  if(req.path.startsWith('/api/external/'))return next();
++  if(req.path.startsWith('/api/'))return res.status(410).json({error:'This moved to Supply CRM: '+FORMS_MOVED_TO});
++  const page=MOVED_PAGES[req.path],uid=typeof req.query.uid==='string'?req.query.uid:'';
++  res.redirect(302,FORMS_MOVED_TO+(page?'/forms/'+page+(uid?'/'+encodeURIComponent(uid):''):'/'));
++});
++
+ app.set('trust proxy', 1);
+ app.use(session({
+   store: new PgSession({ pool, tableName: 'session', createTableIfMissing: true }),

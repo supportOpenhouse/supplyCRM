@@ -8,6 +8,7 @@ import PageState from './components/PageState.jsx';
 import Login from './pages/Login.jsx';
 import { DIRECT_PAGES } from './direct/pages.js';
 import { CP_PAGES, CP_PUBLIC_ID } from './cp/pages.js';
+import { FORMS_PAGES } from './forms/pages.js';
 
 const Home = lazy(() => import('./pages/Home.jsx'));
 const Performance = lazy(() => import('./pages/Performance.jsx'));
@@ -50,13 +51,21 @@ function DirectOhId() {
 // CP's screens (copies in ./cp/pages), loaded only when one is opened: rows of ./cp/pages.js.
 const CP_SCREENS = CP_PAGES.filter((p) => p.load).map((p) => ({ ...p, Page: lazy(p.load) }));
 
+// Supply Forms' screens (ours, ./forms/pages), loaded only when one is opened: rows of ./forms/pages.js.
+const FORMS_SCREENS = FORMS_PAGES.map((p) => ({ ...p, Page: lazy(p.load) }));
+// /forms = the first one they may open.
+function FormsHome() {
+  const { user } = useAuth();
+  return <Navigate to={FORMS_PAGES.find((p) => canOpen(user, p.page))?.path || '/profile'} replace />;
+}
+
 // CP's PublicIdRoute: a bare public_id link opens that submission on Submissions.
 function CpPublicId() {
   const { publicId } = useParams();
   return <Navigate to={CP_PUBLIC_ID.to(publicId)} replace />;
 }
 
-// Logs and Users cover every app, so the Direct and CP tabs have them too, under their own address (components/Layout.jsx SHARED).
+// Logs and Users cover every app, so the Direct, CP and Forms tabs have them too, under their own address (components/Layout.jsx SHARED).
 const sharedPages = (tab) => [
   <Route key="logs" path={`${tab}/logs`} element={<RequireAuth page="logs"><Logs /></RequireAuth>} />,
   <Route key="users" path={`${tab}/users`} element={<RequireAuth page="users"><Users /></RequireAuth>} />,
@@ -84,6 +93,11 @@ export default function App() {
             <Route path="/partners" element={<RequireAuth page="partners"><Partners /></RequireAuth>} />
             <Route path="/partners/:code" element={<RequireAuth page="partners"><PartnerPage /></RequireAuth>} />
             {sharedPages('')}
+            {FORMS_SCREENS.map(({ path, page, Page }) => (
+              <Route key={path} path={`${path}/:uid?`} element={<RequireAuth page={page}><Page /></RequireAuth>} />
+            ))}
+            {sharedPages('/forms')}
+            <Route path="/forms/*" element={<FormsHome />} />
             {sharedPages('/cp')}{/* outside CpSection: CP's styles are for CP's screens */}
             <Route path="/team" element={<Navigate to="/users?view=teams" replace />} />
             <Route path="/profile" element={<Profile />} />

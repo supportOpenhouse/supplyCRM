@@ -18,7 +18,7 @@ from . import access, tracker
 
 # Forms' own list and labels (openhouse-forms public/admin.html, FORM_KEYS / FORM_LABELS). '*' = all of them. Other keys still stored on
 # people are forms that are closed now: the page has no box for them.
-FORMS = {"schedule": "Schedule", "visit": "Audit", "token-request": "Token Req", "ama-details": "Co-owner & Loan", "final": "Key Handover",
+FORMS = {"visit": "Audit", "token-request": "Token Req", "ama-details": "Co-owner & Loan", "final": "Key Handover",
          "admin_p": "Admin Panel"}
 ROLES = {"admin": "is_admin", "top_manager": "is_top_manager", "manager": "is_manager", "rm": None}       # role -> its flag, highest first
 FLAGS = ("is_super", "is_active", "can_assign", "can_visit")
