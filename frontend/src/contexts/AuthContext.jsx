@@ -127,4 +127,5 @@ export function useAuth() {
 }
 
 // The pages a person may open come from the server (`user.pages`, backend/services/access.py). Keys use '_' ('price_checks').
-export const canOpen = (user, page) => user.role === 'admin' || user.pages.includes(page);
+// Our admins may open every page but CP's: cp_ pages need a CP staff row (the server gives no admin bypass there either).
+export const canOpen = (user, page) => (user.role === 'admin' && !page.startsWith('cp_')) || user.pages.includes(page);

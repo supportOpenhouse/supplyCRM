@@ -7,6 +7,7 @@ import Toaster from './components/Toaster.jsx';
 import PageState from './components/PageState.jsx';
 import Login from './pages/Login.jsx';
 import { DIRECT_PAGES } from './direct/pages.js';
+import { CP_PAGES, CP_PUBLIC_ID } from './cp/pages.js';
 
 const Home = lazy(() => import('./pages/Home.jsx'));
 const Performance = lazy(() => import('./pages/Performance.jsx'));
@@ -24,6 +25,7 @@ const Logs = lazy(() => import('./pages/Logs.jsx'));
 const Team = lazy(() => import('./pages/Team.jsx'));
 const Profile = lazy(() => import('./pages/Profile.jsx'));
 const DirectSection = lazy(() => import('./direct/DirectSection.jsx'));
+const CpSection = lazy(() => import('./cp/CpSection.jsx'));
 
 function RequireAuth({ children, page }) {
   const { user, loading, error } = useAuth();
@@ -43,6 +45,15 @@ const DIRECT_SCREENS = DIRECT_PAGES.filter((p) => p.load).map((p) => ({ ...p, Pa
 function DirectOhId() {
   const { ohId } = useParams();
   return <Navigate to={/^OHL[A-Z]{1,2}D\d{4}[A-Z]*$/i.test(ohId) ? `/direct?q=${encodeURIComponent(ohId.toUpperCase())}` : '/direct'} replace />;
+}
+
+// CP's screens (copies in ./cp/pages), loaded only when one is opened: rows of ./cp/pages.js.
+const CP_SCREENS = CP_PAGES.filter((p) => p.load).map((p) => ({ ...p, Page: lazy(p.load) }));
+
+// CP's PublicIdRoute: a bare public_id link opens that submission on Submissions.
+function CpPublicId() {
+  const { publicId } = useParams();
+  return <Navigate to={CP_PUBLIC_ID.to(publicId)} replace />;
 }
 
 export default function App() {
@@ -77,6 +88,14 @@ export default function App() {
               <Route path="/direct/:ohId" element={<DirectOhId />} />
               {/* Any deeper unknown path: Direct Home, as Direct's CatchAll did. */}
               <Route path="/direct/*" element={<Navigate to="/direct" replace />} />
+            </Route>
+            <Route element={<CpSection />}>
+              {CP_SCREENS.map(({ path, page, Page }) => (
+                <Route key={path} path={path} element={<RequireAuth page={page}><Page /></RequireAuth>} />
+              ))}
+              <Route path={CP_PUBLIC_ID.path} element={<RequireAuth page={CP_PUBLIC_ID.page}><CpPublicId /></RequireAuth>} />
+              {/* /cp and any deeper unknown path: Submissions (CP's own catch-all went to its Home, not copied). */}
+              <Route path="/cp/*" element={<Navigate to="/cp/submissions" replace />} />
             </Route>
           </Route>
           <Route path="*" element={<Navigate to="/home" replace />} />

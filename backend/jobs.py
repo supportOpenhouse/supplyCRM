@@ -1,5 +1,6 @@
 """Background jobs, one switch each: JOB_<NAME>=1 turns a job on. Run: python -m backend.jobs [name]  (render cron, every 10 minutes).
-`python -m backend.jobs direct` = Direct Inventory's jobs (cron supply-crm-direct-crons); a run with no argument leaves them out."""
+`python -m backend.jobs direct` = Direct Inventory's jobs (cron supply-crm-direct-crons), `... cp` = CP's status syncs
+(cron supply-crm-cp-crons); a run with no argument leaves both groups out."""
 import sys
 import traceback
 from datetime import datetime
@@ -25,26 +26,42 @@ def _direct(name: str):
     return job
 
 
+def _cp(name: str):
+    """One of CP's syncs (cp/jobs.py), imported only when it runs."""
+    def job():
+        from .cp import jobs as cp_jobs
+        getattr(cp_jobs, name)()   # raises when the sync could not run
+        return "done"
+    return job
+
+
+# A group runs its enabled jobs in this order. Direct's: as in its run_all_crons. CP's: as on its board load.
+GROUPS = {"direct": [f"direct_{n}" for n in ("supply_sync", "assign_missing", "backfill_locality", "ai_call_push", "meeting_calls")],
+          "cp": [f"cp_{n}" for n in ("visit_completed_sync", "unit_details_sync", "status_sync")]}
+
 JOBS = {"price_checks": price_checks.save_new, "reminders": reminders_job,
-        # Direct's order
-        **{f"direct_{n}": _direct(n) for n in ("supply_sync", "assign_missing", "backfill_locality", "ai_call_push", "meeting_calls")}}
+        **{n: _direct(n.removeprefix("direct_")) for n in GROUPS["direct"]},
+        **{n: _cp(n.removeprefix("cp_")) for n in GROUPS["cp"]}}
 
 
 def main(argv: list[str]) -> int:
-    group = argv[:1] == ["direct"]
+    group = GROUPS.get(argv[0]) if argv else None
     if argv and not group and argv[0] not in JOBS:
-        print(f"unknown job {argv[0]!r}; known: {', '.join(JOBS)}, direct")
+        print(f"unknown job {argv[0]!r}; known: {', '.join([*JOBS, *GROUPS])}")
         return 2
-    names = argv[:1] or [n for n in JOBS if not n.startswith("direct_")]
     if group:
-        names = [n for n in JOBS if n.startswith("direct_")]
-    elif argv and not enabled(argv[0]):
-        print(f"{argv[0]}: not enabled (set JOB_{argv[0].upper()}=1), not run")
-        return 2
+        names = group
+    elif argv:
+        if not enabled(argv[0]):
+            print(f"{argv[0]}: not enabled (set JOB_{argv[0].upper()}=1), not run")
+            return 2
+        names = argv[:1]
+    else:
+        names = [n for n in JOBS if not any(n in g for g in GROUPS.values())]
     names = [n for n in names if enabled(n)]
     if not names:
         print("no job enabled (set JOB_<NAME>=1), nothing run")
-        return 0 if group else 1   # Direct's jobs are all off until their swap day: not a failure
+        return 0 if group else 1   # a group's jobs are all off until their swap day: not a failure
     failed = 0
     for name in names:
         try:

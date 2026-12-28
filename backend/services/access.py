@@ -26,6 +26,9 @@ PAGES: dict[str, set[str]] = {
     "direct_call_log": {"direct:rm", "direct:manager"},
     "direct_report": {"direct:manager"},
     **{f"direct_{p}": {ADMINS} for p in ("track_tasks", "users", "ai_calls")},
+    # CP's screens: "cp:staff" = has a CP staff row (people.cp_user: rms, or an admin channel_partner). Our admins are NOT
+    # CP's: CP's own rule is that only CP staff use CP.
+    "cp_submissions": {"cp:staff"},
 }
 
 TEAM_SQL = """WITH RECURSIVE team(id) AS (SELECT id FROM rms WHERE id = %s
@@ -42,6 +45,8 @@ def can(p: dict, page: str) -> bool:
     who, d = PAGES[page], p["direct"]
     if config.DIRECT_ADMINS_ONLY and page.startswith("direct_"):
         return people.is_admin(p)
+    if "cp:staff" in who:
+        return bool(p["cp"])
     return bool(people.is_admin(p) or EVERYONE in who or MANAGERS in who and is_manager(p)
                 or d and who & {"direct:any", f"direct:{d['role']}"})
 

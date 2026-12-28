@@ -1,10 +1,14 @@
 """Self-check for the jobs runner and send switches. Run: python -m backend.tests.test_jobs"""
 import io
+import logging
 import os
-from contextlib import redirect_stdout
+from contextlib import contextmanager, redirect_stdout
+from unittest import mock
 from unittest.mock import patch
 
 from backend import config, jobs, senders, switches
+from backend.cp import jobs as cp_jobs
+from backend.cp.routes import admin as cp_admin
 from backend.direct import jobs as direct_jobs
 from backend.tests import throwaway
 
@@ -129,6 +133,109 @@ env(**SWITCHES)
 assert jobs.main([]) == 1 and ran == []
 
 
+# ── CP's three syncs: recorders first, the real functions at the bottom ──
+CP = ["visit_completed_sync", "unit_details_sync", "status_sync"]   # the board load's order
+CP_SWITCHES = {f"JOB_CP_{n.upper()}": "1" for n in CP}
+assert [n for n in jobs.JOBS if n.startswith("cp_")] == [f"cp_{n}" for n in CP]
+
+
+def cp_patched(crash=None):
+    ran.clear()
+    return mock.patch.multiple(cp_jobs, **{n: record(n, crash=n == crash) for n in CP})
+
+
+# test_cp_group_order (and only CP's jobs, with every other switch on too)
+with cp_patched():
+    env(**CP_SWITCHES, JOB_PRICE_CHECKS="1", **SWITCHES)
+    assert jobs.main(["cp"]) == 0 and ran == CP, ran
+
+# test_cp_switch_off
+for off in CP:
+    with cp_patched():
+        env(**{k: v for k, v in CP_SWITCHES.items() if k != f"JOB_CP_{off.upper()}"})
+        assert jobs.main(["cp"]) == 0 and ran == [n for n in CP if n != off]
+        ran.clear()
+        assert jobs.main([f"cp_{off}"]) == 2 and ran == []
+
+# test_cp_isolation
+with cp_patched(crash="unit_details_sync"):
+    env(**CP_SWITCHES)
+    assert jobs.main(["cp"]) == 1 and ran == CP
+
+# test_cp_none_enabled
+with cp_patched():
+    env()
+    out = io.StringIO()
+    with redirect_stdout(out):
+        assert jobs.main(["cp"]) == 0
+    assert ran == [] and out.getvalue().strip() == "no job enabled (set JOB_<NAME>=1), nothing run", out.getvalue()
+
+# neither the price-checks cron (no argument) nor the direct group runs a CP job
+with cp_patched():
+    patch()
+    env(JOB_PRICE_CHECKS="1", **CP_SWITCHES, **SWITCHES)
+    assert jobs.main([]) == 0 and ran == ["price_checks"]
+    ran.clear()
+    assert jobs.main(["direct"]) == 0 and ran == ORDER
+    patch()
+    env(**CP_SWITCHES)
+    assert jobs.main([]) == 1 and ran == []
+
+
+def test_cp_syncs_real():
+    """The three copied functions through the jobs on the throwaway DBs; the Direct DB is not needed."""
+    from backend.tests.test_cp_writes import board_seed, row
+    throwaway.use()
+    throwaway.no_http()
+    throwaway.reset()
+    partner = throwaway.seed("cp", "channel_partners", cp_code="CP0001", name="Partner", phone="9000000005")
+    s2, s3, s4 = board_seed({"cp": partner})
+    env(**CP_SWITCHES)
+
+    def no_direct():
+        raise AssertionError("a CP sync used the Direct DB")
+
+    out = io.StringIO()
+    with mock.patch.object(cp_admin, "get_inv_conn", no_direct), redirect_stdout(out), capture_logs() as logged:
+        assert jobs.main(["cp"]) == 0, out.getvalue()
+    assert out.getvalue().split() == ["cp_visit_completed_sync:", "done", "cp_unit_details_sync:", "done", "cp_status_sync:", "done"], out.getvalue()
+    for tag in ("visit_completed", "unit_details", "cp_status"):
+        assert f"[cron_sync_{tag}] done — updated 1 submission(s)" in logged.getvalue(), logged.getvalue()
+    assert row("submissions", s2)["status"] == "Visit Completed"
+    assert row("submissions", s3)["tower"] == "B"
+    assert row("submissions", s4)["status"] == "Offer"
+
+    # CP's functions swallow their errors and return 0: the job must still fail, and the other two still run
+    def down():
+        raise RuntimeError("cp db down")
+
+    for name, args in (("cp_status_sync", ["cp_status_sync"]), ("cp_unit_details_sync", ["cp"])):
+        out = io.StringIO()
+        with mock.patch.object(cp_admin, "get_app_conn", down), redirect_stdout(out), capture_logs():
+            assert jobs.main(args) == 1
+        assert f"{name}: FAILED" in out.getvalue(), out.getvalue()
+    # CP returns 0 without a Properties DB: a cron set up without it must not look green
+    out = io.StringIO()
+    with mock.patch.object(config, "PROPERTIES_DB_URL", ""), redirect_stdout(out):
+        assert jobs.main(["cp"]) == 1
+    assert out.getvalue().count("FAILED") == 3, out.getvalue()
+    throwaway.reset()
+
+
+@contextmanager
+def capture_logs():
+    buf = io.StringIO()
+    handler = logging.StreamHandler(buf)
+    root = logging.getLogger()
+    level = root.level
+    root.addHandler(handler)
+    root.setLevel(logging.INFO)
+    try:
+        yield buf
+    finally:
+        root.removeHandler(handler)
+        root.setLevel(level)
+
 
 def test_direct_backfill_locality_real():
     """The real body, on the throwaway DBs through our pools: master_societies' locality is written onto inventory."""
@@ -150,4 +257,5 @@ def test_direct_backfill_locality_real():
 
 if __name__ == "__main__":
     test_direct_backfill_locality_real()
+    test_cp_syncs_real()
     print("ok")

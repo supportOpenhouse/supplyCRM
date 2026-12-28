@@ -1,12 +1,14 @@
 """Local throwaway Postgres (schema only, port 5433) for write tests. Start it with `bash backend/scripts/throwaway_db.sh`.
 
-use()    points backend.db's getters (get_conn, get_props_conn, get_props_write_conn, get_cp_conn, get_cp_write_conn) at scrm_direct /
+use()    points backend.db's getters (get_conn, get_props_conn, get_props_write_conn, get_cp_conn, get_cp_write_conn, get_cp_app_conn) at scrm_direct /
          scrm_props / scrm_cp, and re-points every already-imported backend.* module that did `from ..db import get_x`.
-         Also sets config.DATABASE_URL / PROPERTIES_DB_URL / CP_DB_URL / CP_WRITE_DB_URL, and blanks every outside service's
+         Also sets config.DATABASE_URL / PROPERTIES_DB_URL / CP_DB_URL / CP_WRITE_DB_URL (and CP Config's three), and blanks every outside service's
          config (Meetings / TMD DBs, legacy sheet, TMD API, Gmail, Interakt, Cloudinary; Direct's Forms, Bonvoice and inbound
-         tokens). Raises unless every host is localhost / 127.0.0.1.
+         tokens; CP's Kaleyra, Gmail, Forms, Cloudinary, relay and sync keys, partner switch off, a test-only CP JWT secret).
+         Raises unless every host is localhost / 127.0.0.1.
 reset()  truncates every table in the three databases.
-seed(db, table, **cols) -> row dict (INSERT ... RETURNING *); one(db, sql, params) -> row dict or None.
+seed(db, table, **cols) -> row dict (INSERT ... RETURNING *); one(db, sql, params) -> row dict or None; rows(db, sql, params) -> all rows.
+snapshot() -> every table of the three databases as (row count, hash of all rows): equal before / after = nothing written.
 bearer(email) -> the Authorization header of a signed-in email; no_http() makes every outside HTTP call fail the test.
 db is "direct" | "props" | "cp". Run the self-check: python -m backend.tests.throwaway
 """
@@ -22,7 +24,8 @@ from psycopg2.extras import Json, RealDictCursor
 from backend import config, db
 
 LOCAL = {k: f"postgresql://postgres@localhost:5433/scrm_{k}" for k in ("direct", "props", "cp")}
-_ORIGINAL = {n: getattr(db, n) for n in ("get_conn", "get_props_conn", "get_props_write_conn", "get_cp_conn", "get_cp_write_conn", "get_meetings_conn", "get_tmd_conn")}
+_ORIGINAL = {n: getattr(db, n) for n in ("get_conn", "get_props_conn", "get_props_write_conn", "get_cp_conn", "get_cp_write_conn", "get_cp_app_conn",
+                                         "get_meetings_conn", "get_tmd_conn")}
 _urls = dict(LOCAL)
 
 
@@ -57,11 +60,20 @@ def use(**urls):
     direct_config.FORMS_APP_URL = direct_config.INTERNAL_API_KEY = direct_config.SYNC_TOKEN = direct_config.AI_CALLS_TOKEN = ""
     direct_config.BONVOICE_USERNAME = direct_config.BONVOICE_PASSWORD = direct_config.BONVOICE_TOKEN = ""
     direct_config.BONVOICE_DID = direct_config.BONVOICE_WEBHOOK_SECRET = ""
+    # CP's own settings (its Config class: values read once, at import)
+    from backend.cp.config import Config as cp_config
+    for name in ("KALEYRA_API_KEY", "GMAIL_FROM_ADDRESS", "GMAIL_APP_PASSWORD", "FORMS_APP_URL", "INTERNAL_API_KEY", "CLOUDINARY_CLOUD_NAME",
+                 "CLOUDINARY_UPLOAD_PRESET", "RELAY_API_KEY", "SYNC_SECRET_TOKEN"):
+        setattr(cp_config, name, None)
+    cp_config.CP_PARTNER_API = False
+    cp_config.JWT_SECRET = "throwaway-cp-jwt-secret"
+    cp_config.DATABASE_URL, cp_config.INVENTORY_DATABASE_URL, cp_config.PROPERTIES_DATABASE_URL = _urls["cp"], _urls["direct"], _urls["props"]
     fakes = {"get_conn": lambda: _connect("direct"),
              "get_props_conn": lambda: _connect("props", readonly=True),
              "get_props_write_conn": lambda: _connect("props"),
              "get_cp_conn": lambda: _connect("cp", readonly=True),
              "get_cp_write_conn": lambda: _connect("cp"),
+             "get_cp_app_conn": lambda: _connect("cp"),
              "get_meetings_conn": _no_external("get_meetings_conn"),
              "get_tmd_conn": _no_external("get_tmd_conn")}
     for name, fake in fakes.items():
@@ -99,6 +111,29 @@ def one(db: str, sql: str, params=()) -> dict | None:
         row = cur.fetchone()
     conn.close()
     return row
+
+
+def rows(db: str, sql: str, params=()) -> list[dict]:
+    conn = _connect(db)
+    with conn, conn.cursor() as cur:
+        cur.execute(sql, params)
+        out = cur.fetchall()
+    conn.close()
+    return out
+
+
+def snapshot() -> dict:
+    """Every table of the three databases: row count + a hash of all rows."""
+    out = {}
+    for key in ("cp", "props", "direct"):
+        conn = _connect(key)
+        with conn, conn.cursor() as cur:
+            cur.execute("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY 1")
+            for t in [r["tablename"] for r in cur.fetchall()]:
+                cur.execute(f"SELECT count(*) AS n, md5(coalesce(string_agg(x::text, '|' ORDER BY x::text), '')) AS h FROM \"{t}\" x")
+                out[(key, t)] = tuple(cur.fetchone().values())
+        conn.close()
+    return out
 
 
 def bearer(email: str) -> dict:

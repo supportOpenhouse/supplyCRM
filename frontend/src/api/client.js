@@ -1,6 +1,6 @@
 // Thin fetch wrapper around the Flask API. Real data only — no mock layer.
-// One core, two instances: `api` below (our pages) and Direct's (../direct/api/client.js, made with createApi()).
-// Both share one sign-in token and its expiry, one "Saving…" counter, one loading count and one GET cache.
+// One core, three instances: `api` below (our pages), Direct's (../direct/api/client.js) and CP's (../cp/api/client.js), made with createApi().
+// All share one sign-in token and its expiry, one "Saving…" counter, one loading count and one GET cache.
 
 import { toast } from '../utils/toast.js';
 
@@ -79,7 +79,8 @@ async function request(method, url, body) {
 
 // Authenticated GET returning the raw response Blob — for file downloads
 // (CSV export) where the JSON wrapper doesn't apply. Needs the real backend.
-async function download(url) {
+// raw = true: the Response itself (CP's CSV export reads its file name from the headers).
+async function download(url, raw = false) {
   const headers = {};
   if (token) headers.Authorization = `Bearer ${token}`;
   const res = await fetch(url, { method: 'GET', headers });
@@ -91,7 +92,7 @@ async function download(url) {
     try { err.data = JSON.parse(text); } catch { /* non-JSON error body */ }
     throw err;
   }
-  return res.blob();
+  return raw ? res : res.blob();
 }
 
 // Tiny in-memory GET layer: identical concurrent GETs share one promise, and an
@@ -203,7 +204,19 @@ export function createApi({ url = (p) => p, ttlFor = () => 0, veil = true, quiet
     put: (p, b, opts) => mutate('PUT', p, b, opts),
     patch: (p, b, opts) => mutate('PATCH', p, b, opts),
     delete: (p, opts) => mutate('DELETE', p, undefined, opts),
-    download: (p) => download(at(p)),
+    // opts.raw = true: the Response, not its Blob.
+    download: (p, opts) => download(at(p), opts?.raw),
+    // For a file upload that shows progress (fetch can't): opens the caller's XMLHttpRequest to this instance's address with
+    // our token, and applies our 401 rule to its answer. The caller sets its handlers, sends it and reads the answer itself
+    // (no overlay, no toast). Like any write, it drops the GET cache once answered. Used by CP's uploads (../cp/cloudinary.js).
+    openXhr: (xhr, method, p) => {
+      xhr.open(method, at(p), true);
+      if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+      xhr.addEventListener('loadend', () => {
+        if (xhr.status === 401 && token) sessionExpired();
+        dropCache();
+      });
+    },
     invalidate,
   };
 }

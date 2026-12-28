@@ -15,7 +15,7 @@ services:
         value: openhouse.in
       - key: DATABASE_URL
         sync: false
-      - key: CP_DB_URL
+      - key: CP_DB_URL   # READ/WRITE login (same as CP_WRITE_DB_URL): the CP Inventory screens' writes and board-load syncs use it
         sync: false
       - key: CP_WRITE_DB_URL   # read/write CP DB: status mirror into submissions + submission_events
         sync: false
@@ -55,6 +55,13 @@ services:
         sync: false
       - key: JOB_DIRECT_ASSIGN_MISSING
         sync: false
+      # CP's board load runs its status syncs only when these match the cron supply-crm-cp-crons.
+      - key: JOB_CP_VISIT_COMPLETED_SYNC
+        sync: false
+      - key: JOB_CP_UNIT_DETAILS_SYNC
+        sync: false
+      - key: JOB_CP_STATUS_SYNC
+        sync: false
       # The rest of the Direct Inventory screens' settings: copy from Direct's Render web service; leave unset what Direct leaves unset.
       - key: CP_INVENTORY_TABLE   # unset = submissions
         sync: false
@@ -80,6 +87,43 @@ services:
       - key: AI_CALLS_TOKEN   # calling-console's DI_AI_CALLS_TOKEN; unset = 503
         sync: false
       - key: SYNC_TOKEN   # the Apps Scripts' X-Sync-Token; unset = 401
+        sync: false
+      # CP Inventory screens and APIs (/api/cp/*): CP's own names, unprefixed (backend/cp/config.py). Copy each from CP's Render web
+      # service (cp-inventory-portal); leave unset what CP leaves unset (docs/phase3-cutover.md step 1). EXCEPT five, which go under
+      # our names (the table in docs/phase3-cutover.md, "Names used below"): CP DATABASE_URL = CP_DB_URL, INVENTORY_DATABASE_URL =
+      # DATABASE_URL, PROPERTIES_DATABASE_URL = PROPERTIES_DB_URL, JWT_SECRET = CPP_JWT_SECRET, FRONTEND_ORIGIN = CPP_FRONTEND_ORIGIN.
+      # NEVER copy those five under CP's names: our DATABASE_URL / JWT_SECRET / FRONTEND_ORIGIN are the Direct DB, our sign-in, ours.
+      # FORMS_APP_URL, INTERNAL_API_KEY and CLOUDINARY_* above are read by CP's code too, under the same names.
+      # Not set: GMAIL_FROM_ADDRESS, GMAIL_APP_PASSWORD, ALERTS_ENABLED. CP's new-listing alert mail reaches nobody in either app
+      # (docs/phase3-cutover.md section 7), so they would change nothing.
+      - key: FORMS_APP_TIMEOUT_SECONDS   # CP's visit schedule / reschedule / cancel call to Forms; unset = 10; NEVER empty (boot fails)
+        sync: false
+      # CP's partner side (OTP sign-in, partner screens, relay-as-partner, "View as CP"): all unset until the partner switch
+      # (docs/phase3-cutover.md step 5). CP_PARTNER_API=1 stops the web from starting unless CP's Config.validate() passes
+      # (CPP_JWT_SECRET; KALEYRA_API_KEY when OTP is on) and OTP_ENABLED=true. Never set OTP_DEV_BYPASS_PHONES here.
+      - key: CP_PARTNER_API   # "1" = partner routes on; unset = 503 "switched off until the partners' app moves"
+        sync: false
+      - key: CPP_JWT_SECRET   # CP's JWT_SECRET (partner tokens); must differ from JWT_SECRET
+        sync: false
+      - key: CPP_FRONTEND_ORIGIN   # CP's FRONTEND_ORIGIN (cookie origin guard); unset = http://localhost:5173
+        sync: false
+      - key: FLASK_ENV   # production = Secure session cookies (CP's code only)
+        sync: false
+      - key: OTP_ENABLED   # true = SMS OTP sign-in
+        sync: false
+      - key: KALEYRA_API_KEY   # OTP SMS: REAL messages
+        sync: false
+      - key: KALEYRA_SID   # unset = CP's default
+        sync: false
+      - key: KALEYRA_SENDER_ID   # unset = CP's default
+        sync: false
+      - key: KALEYRA_TEMPLATE_ID   # unset = CP's default
+        sync: false
+      # CP's inbound addresses: each key is set ONLY on the day its caller is re-pointed here (docs/phase3-cutover.md step 4).
+      # Unset = refused. Wherever a key is set, that address writes this environment's CP DB.
+      - key: SYNC_SECRET_TOKEN   # X-Sync-Token on /api/cp/sync/*; unset = 503
+        sync: false
+      - key: RELAY_API_KEY   # X-API-Key on /api/cp/relay/submissions/on-behalf; unset = 503
         sync: false
   - type: cron
     name: supply-crm-price-checks
@@ -166,4 +210,29 @@ services:
       - key: JOB_DIRECT_AI_CALL_PUSH
         sync: false
       - key: JOB_DIRECT_MEETING_CALLS
+        sync: false
+  # CP Inventory's status syncs (CP's own cron runs every 5 minutes). CREATE IT SUSPENDED. Each JOB_CP_* is set to "1" only on
+  # that sync's swap day (docs/phase3-cutover.md). The WEB service needs the same three switches: its board-load triggers
+  # read the web env.
+  - type: cron
+    name: supply-crm-cp-crons
+    env: python
+    region: singapore
+    plan: starter
+    rootDir: backend
+    schedule: "*/5 * * * *"
+    buildCommand: pip install -r requirements.txt
+    startCommand: cd .. && python -m backend.jobs cp
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: CP_DB_URL   # read/write: the syncs update submissions + submission_events
+        sync: false
+      - key: PROPERTIES_DB_URL
+        sync: false
+      - key: JOB_CP_VISIT_COMPLETED_SYNC
+        sync: false
+      - key: JOB_CP_UNIT_DETAILS_SYNC
+        sync: false
+      - key: JOB_CP_STATUS_SYNC
         sync: false

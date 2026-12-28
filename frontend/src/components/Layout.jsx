@@ -8,6 +8,8 @@ import { isFestive } from '../utils/festive.js';
 import { IconHome, IconVisit, IconQualified, IconToken, IconUsers, IconTicketTag, IconTasks, IconMoney, IconReport, IconSun, IconMoon, IconMenu, IconLogout, IconChevron, IconPhone, IconLogs } from './icons.jsx';
 import * as Icons from './icons.jsx';
 import { DIRECT_PAGES, directTitle } from '../direct/pages.js';
+import { CP_PAGES, cpTitle } from '../cp/pages.js';
+import * as CpIcons from '../cp/components/icons.jsx';
 
 // Modules ported from Direct / CP portals get a nav entry + TITLES key here.
 const TITLES = { home: 'Home', units: 'Supply Tracker', visits: 'Visits', 'price-checks': 'Price checks', 'match-review': 'Match review', approvals: 'Approvals', payouts: 'CP payouts', partners: 'Channel partners', performance: 'Performance', analytics: 'Analytics', logs: 'Logs', team: 'Team', profile: 'My Profile' };
@@ -17,6 +19,8 @@ const DIRECT_NAV = DIRECT_PAGES.filter((p) => p.nav).map(({ path, page, nav }) =
   return { to: path, page, label: nav.label, end: nav.end, unless: nav.unless,
     Icon: nav.mirror ? () => <span style={{ display: 'inline-flex', transform: 'scaleX(-1)' }}><Icon /></span> : Icon };
 });
+// The CP Inventory section's sidebar entries (cp/pages.js), with CP's own icons.
+const CP_NAV = CP_PAGES.filter((p) => p.nav).map(({ path, page, nav }) => ({ to: path, page, label: nav.label, Icon: CpIcons[nav.icon] }));
 
 function initials(name, email) {
   const s = (name || (email || '').split('@')[0] || '').trim();
@@ -28,8 +32,8 @@ function initials(name, email) {
 // Plain fade on route change (Direct's slide-by-hierarchy returns with more pages).
 function AnimatedOutlet() {
   const location = useLocation();
-  // Direct's screens fade inside DirectSection, which must stay mounted from one of them to the next.
-  if (/^\/direct(\/|$)/.test(location.pathname)) return <Outlet />;
+  // Direct's and CP's screens fade inside DirectSection / CpSection, which must stay mounted from one of their screens to the next.
+  if (/^\/(direct|cp)(\/|$)/.test(location.pathname)) return <Outlet />;
   return (
     <div key={location.pathname} className="page-anim page-none">
       <Outlet />
@@ -45,7 +49,7 @@ export default function Layout() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('scrm_sidebar_collapsed') === '1');
   const seg = loc.pathname.split('/')[1] || '';
-  const title = seg === 'direct' ? directTitle(loc.pathname) : TITLES[seg] || 'Supply CRM';
+  const title = seg === 'direct' ? directTitle(loc.pathname) : seg === 'cp' ? cpTitle(loc.pathname) : TITLES[seg] || 'Supply CRM';
 
   function toggleCollapse() {
     setCollapsed((c) => { const n = !c; localStorage.setItem('scrm_sidebar_collapsed', n ? '1' : '0'); return n; });
@@ -108,6 +112,7 @@ export default function Layout() {
             { to: '/team', page: 'team', label: 'Team', Icon: IconUsers },
           ])}
           {section('Direct Inventory', DIRECT_NAV)}
+          {section('CP Inventory', CP_NAV)}
         </nav>
 
         <div className="sidebar-foot">
@@ -127,9 +132,9 @@ export default function Layout() {
           <button className="icon-btn topbar-menu" onClick={() => setMobileOpen(true)} aria-label="Menu"><IconMenu /></button>
           <h1>{title}{isFestive() && <img className="festive-diya" src="/festive/diya.png" alt="" aria-hidden="true" />}</h1>
           <div className="topbar-spacer" />
-          {/* Portal target for Direct's topbar buttons (direct/DirectSection.jsx), before the page's own actions as in Direct. */}
+          {/* Portal target for Direct's topbar buttons (direct/DirectSection.jsx), before the page's own actions as in Direct; CP's Submissions puts Select / CSV here, as in CP. */}
           <div id="topbar-actions" className="topbar-slot" />
-          {/* Portal target for page-owned topbar actions (Analytics' view toggle). */}
+          {/* Portal target for page-owned topbar actions (Analytics' view toggle, CP's Add Inventory from cp/CpSection.jsx). */}
           <div id="topbar-slot" className="topbar-slot" />
           {/* Portal target for Direct's two bells (direct/DirectSection.jsx), after the page's own actions as in Direct. */}
           <div id="topbar-bells" className="topbar-slot" />

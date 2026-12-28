@@ -107,14 +107,15 @@ def test_cp_rules():
 def test_admin_sees_all_and_pages():
     a = person(direct={"id": 1, "role": "admin", "cities": []})
     assert access.sees(a, flat(direct={"assigned_rm_ids": []})) and access.sees(a, {"city": "X", "records": []})
-    assert all(access.can(a, p) for p in access.PAGES)
+    assert all(access.can(a, p) for p in access.PAGES if not p.startswith("cp_"))
+    assert not access.can(a, "cp_submissions")  # CP's pages: CP staff only, our admins too (test_cp_auth)
     rm = person(direct={"id": 7, "role": "rm", "cities": []})
     assert {p for p in access.PAGES if access.can(rm, p) and not p.startswith("direct_")} == {"home", "units", "visits", "price_checks"}
     for mgr in (person(direct={"id": 7, "role": "manager", "cities": []}), person(forms={"name": "M", "managed_team": [], "is_top_manager": True}),
                 person(tracker={"role": "manager"}), person(cp={"kind": "rm", "id": 1, "role": "manager", "city": None})):
         assert access.can(mgr, "performance") and not access.can(mgr, "payouts") and not access.can(mgr, "logs"), mgr
     assert not access.can(rm, "performance")
-    assert {p for p in access.PAGES if not p.startswith("direct_")} == {
+    assert {p for p in access.PAGES if not p.startswith(("direct_", "cp_"))} == {
         "home", "units", "visits", "price_checks", "performance", "analytics", "approvals", "payouts", "partners", "match_review", "logs", "team"}
 
 
@@ -195,7 +196,7 @@ def test_every_list_matches_its_scope():
         team = access.cp_team(p)
         me = client.get("/api/auth/me", headers=H).get_json()["user"]
         manager = email == "boss@openhouse.in"
-        ours = [k for k in me["pages"] if not k.startswith("direct_")]     # test_direct_auth checks Direct's own
+        ours = [k for k in me["pages"] if not k.startswith(("direct_", "cp_"))]  # test_direct_auth / test_cp_auth check their own
         assert ours == sorted(["home", "units", "visits", "price_checks", *(["performance"] if manager else [])]), me
         assert client.get("/api/payouts", headers=H).status_code == 403
         first, rows = all_pages("/api/units?sort=uid:asc")        # no status picked = ALL: every supply flat this person sees
@@ -298,7 +299,7 @@ def test_admin_sees_everything():
     csv_rows = client.get("/api/units/export.csv?sort=uid:asc", headers=H).get_data(as_text=True).strip().splitlines()[1:]
     assert len(csv_rows) == len(rows), len(csv_rows)
     me = client.get("/api/auth/me", headers=H).get_json()["user"]
-    assert me["pages"] == sorted(access.PAGES)
+    assert me["pages"] == sorted(p for p in access.PAGES if not p.startswith("cp_"))  # no CP row: no CP page
     assert client.get("/api/approvals", headers=H).status_code == 200          # payouts needs TMD, which tests can't reach
 
 

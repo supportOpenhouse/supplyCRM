@@ -1,0 +1,122 @@
+diff --git a/backend/app.py b/backend/app.py
+index 46b6638..ad32a96 100644
+--- a/backend/app.py
++++ b/backend/app.py
+@@ -8,6 +8,7 @@ Run in production (Render):
+ """
+ 
+ import logging
++import os
+ 
+ from flask import Flask, jsonify, request
+ from flask_cors import CORS
+@@ -30,6 +31,31 @@ from routes.tickets import bp as tickets_bp
+ # CHAT REMOVED 2026-10-08 — the only route here was the CometChat webhook.
+ # from routes.webhooks import bp as webhooks_bp
+ 
++# Swap day: with EDITS_MOVED=1 the staff board's writes are refused (they moved to Supply CRM), except these: sign-in,
++# what partners, the relay and the sync scripts call (they move only when their callers are re-pointed), and screens
++# that did not move: tickets, Users (staff accounts) and "View as CP".
++_STILL_OPEN = frozenset({
++    "/api/auth/send-otp",
++    "/api/auth/verify-otp",
++    "/api/auth/phone-login",
++    "/api/auth/logout",
++    "/api/relay/submissions/on-behalf",
++    "/api/submissions",
++    "/api/check-duplicate",
++    "/api/media/upload",
++    "/api/tickets",
++    "/api/admin/staff-users",
++})
++_NOT_MOVED = ("/api/submissions/", "/api/sync/", "/api/tickets/", "/api/admin/staff-users/", "/api/admin/impersonate-cp/")
++
++
++def _edits_moved():
++    if os.environ.get("EDITS_MOVED") != "1" or request.method in ("GET", "HEAD", "OPTIONS"):
++        return None
++    if request.path in _STILL_OPEN or request.path.startswith(_NOT_MOVED):
++        return None
++    return jsonify({"error": "This moved to Supply CRM"}), 410
++
+ 
+ def create_app() -> Flask:
+     Config.validate()
+@@ -47,6 +73,7 @@ def create_app() -> Flask:
+     app.config["MAX_CONTENT_LENGTH"] = 110 * 1024 * 1024
+ 
+     CORS(app, origins=[Config.FRONTEND_ORIGIN], supports_credentials=False)
++    app.before_request(_edits_moved)
+ 
+     @app.before_request
+     def _csrf_origin_guard():
+diff --git a/backend/cron_sync_cp_status.py b/backend/cron_sync_cp_status.py
+index 0c83600..99906ac 100644
+--- a/backend/cron_sync_cp_status.py
++++ b/backend/cron_sync_cp_status.py
+@@ -15,13 +15,15 @@ import logging
+ 
+ from config import Config
+ from db import init_pools
+-from routes.admin import _sync_status_from_cp_inventory
++from routes.admin import _job_on, _sync_status_from_cp_inventory
+ 
+ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+ 
+ 
+ def main() -> None:
+     Config.validate()
++    if not _job_on("status-sync"):   # JOB_STATUS_SYNC=0 once Supply CRM runs this sync
++        return
+     init_pools()
+     updated = _sync_status_from_cp_inventory()
+     logging.info("[cron_sync_cp_status] done — updated %d submission(s)", updated)
+diff --git a/backend/routes/admin.py b/backend/routes/admin.py
+index 01e177a..61b1a19 100644
+--- a/backend/routes/admin.py
++++ b/backend/routes/admin.py
+@@ -18,6 +18,7 @@ import csv
+ import io
+ import json
+ import logging
++import os
+ import re
+ import time
+ from datetime import datetime, timedelta
+@@ -328,6 +329,16 @@ def _apply_filters(base_sql: str, params: list):
+     return base_sql, params
+ 
+ 
++def _job_on(name: str) -> bool:
++    """Swap day: JOB_<NAME>=0 once Supply CRM runs this sync (it stops here on the board load AND the cron).
++    Unset or anything else = runs here as today."""
++    switch = "JOB_" + name.upper().replace("-", "_")
++    if os.environ.get(switch) == "0":
++        log.info("── %s: skipped (%s=0)", name, switch)
++        return False
++    return True
++
++
+ def _sync_visit_completed_from_properties() -> int:
+     """Promote 'Visit Scheduled' submissions to 'Visit Completed' based on
+     the Properties DB.
+@@ -1162,13 +1173,16 @@ def list_submissions():
+     if not skip_counts:
+         # Auto-sync Visit Scheduled -> Visit Completed from properties.visit_submitted_at
+         # so the admin board reflects field-level updates without a Forms webhook.
+-        _sync_visit_completed_from_properties()
++        if _job_on("visit-completed-sync"):
++            _sync_visit_completed_from_properties()
+         # Pull tower/unit_no/floor back from properties for any submission with a
+         # forms_uid — properties is authoritative after a visit. Always overwrites.
+-        _sync_unit_details_from_properties()
++        if _job_on("unit-details-sync"):
++            _sync_unit_details_from_properties()
+         # Sync submission status from the Forms-app cp_inventory_status table
+         # (runs last so cp_status has final say). Best-effort; skips terminal cards.
+-        _sync_status_from_cp_inventory()
++        if _job_on("status-sync"):
++            _sync_status_from_cp_inventory()
+ 
+     # `all=true` (BulkBar "Select all"): return every row matching the filters
+     # instead of the per-stage page, so the client can select the whole result

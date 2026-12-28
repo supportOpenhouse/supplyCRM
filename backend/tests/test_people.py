@@ -80,11 +80,12 @@ def test_admin_flags_and_duplicates():
     second = seed_rm("j@openhouse.in", name="Two", phone="2", city="x")
     seed_rm("J@openhouse.in", name="Three", phone="3")
     assert people.who("j@openhouse.in")["cp"]["id"] == second["id"]
-    # NULL is_active: active in CP (its login), inactive in Forms (its login)
+    # NULL is_active, as each login reads it: active for a CP rms row (COALESCE(is_active, TRUE)), inactive for a CP
+    # channel_partner (is_active = TRUE, CP's _fetch_active_cp) and in Forms
     seed_rm("l@openhouse.in", is_active=None)
     assert people.who("l@openhouse.in")["cp"]["kind"] == "rm"
     seed_cp_admin(phone="9000000005", email="m@openhouse.in", active=None)
-    assert people.who("m@openhouse.in")["cp"]["kind"] == "admin"
+    assert people.who("m@openhouse.in") is None
     seed_forms_user("n@openhouse.in", active=None)
     assert people.who("n@openhouse.in") is None
     # google tokens are never read

@@ -26,6 +26,21 @@ def direct_user(email: str) -> dict | None:
     return d
 
 
+def cp_user(email: str) -> dict | None:
+    """The CP staff row for `email` (case-insensitive, lowest id), read as CP's own login reads it (CP routes/auth_routes.py
+    _fetch_active_rm, then _fetch_active_cp): an rms row with COALESCE(is_active, TRUE) first, else an admin channel_partner
+    with is_active = TRUE (NULL = inactive there). {kind: "rm" | "admin", role: CP's role (viewer > manager > rm), ...the row}.
+    Also CP's g.user (cp/auth.py)."""
+    rm, cpa = _rows(get_cp_conn, [
+        "SELECT id, name, phone, email, city, is_manager, manager_ids, COALESCE(is_viewer, FALSE) AS is_viewer FROM rms "
+        "WHERE lower(email) = %s AND COALESCE(is_active, TRUE) ORDER BY id LIMIT 1",
+        "SELECT id, cp_code, name, phone, company, is_admin, role, micro_markets, city FROM channel_partners "
+        "WHERE lower(email) = %s AND role = 'admin' AND is_active = TRUE ORDER BY id LIMIT 1"], email.strip().lower())
+    if rm:
+        return {**rm, "kind": "rm", "role": "viewer" if rm["is_viewer"] else "manager" if rm["is_manager"] else "rm"}
+    return {**cpa, "kind": "admin"} if cpa else None
+
+
 def who(email: str) -> dict | None:
     """The person behind `email` (case-insensitive) or None when no table has an active row for it.
     Two rows with one email: the active one with the lowest id."""
@@ -34,16 +49,13 @@ def who(email: str) -> dict | None:
     t, f = _rows(get_props_conn, [
         "SELECT name, role FROM dashboard_users WHERE lower(email) = %s ORDER BY id LIMIT 1",
         "SELECT id, name, is_admin, is_super, is_manager, is_top_manager, managed_team FROM users WHERE lower(email) = %s AND is_active ORDER BY id LIMIT 1"], email)
-    rm, cpa = _rows(get_cp_conn, [
-        "SELECT id, name, is_manager, is_viewer, city FROM rms WHERE lower(email) = %s AND COALESCE(is_active, TRUE) ORDER BY id LIMIT 1",
-        "SELECT id, name FROM channel_partners WHERE lower(email) = %s AND role = 'admin' AND COALESCE(is_active, TRUE) ORDER BY id LIMIT 1"], email)
-    if not (d or t or f or rm or cpa):
+    c = cp_user(email)
+    if not (d or t or f or c):
         return None
-    cp = ({"kind": "rm", "id": rm["id"], "role": "manager" if rm["is_manager"] else "viewer" if rm["is_viewer"] else "rm", "city": rm["city"]} if rm
-          else {"kind": "admin", "id": cpa["id"], "role": "admin"} if cpa else None)
+    cp = c and {"kind": c["kind"], "id": c["id"], "role": c["role"], **({"city": c["city"]} if c["kind"] == "rm" else {})}
     return {
         "email": email,
-        "name": next(r["name"] for r in (d, f, t, rm, cpa) if r and r["name"]) if any(r and r["name"] for r in (d, f, t, rm, cpa)) else email,
+        "name": next(r["name"] for r in (d, f, t, c) if r and r["name"]) if any(r and r["name"] for r in (d, f, t, c)) else email,
         "direct": {"id": d["id"], "role": d["role"], "cities": d["cities"]} if d else None,
         "tracker": {"role": t["role"]} if t else None,
         "forms": {"id": f["id"], "name": f["name"], "is_admin": bool(f["is_admin"] or f["is_super"]), "is_manager": bool(f["is_manager"]),

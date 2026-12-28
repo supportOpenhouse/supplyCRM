@@ -1,0 +1,24 @@
+/* Shell, not CP's: what this app adds to CP's styles (./cp.css) for the copied screens. Loaded after ./cp.css. */
+
+/* An element CP renders outside the page through a portal (Submissions' Select / Download CSV in our topbar, the dropdown
+   menu of SearchableMultiSelect on <body>, and CpSection's Add Inventory button) sits outside CpSection's .cp-scope, so it
+   gets its own .cp-scope wrapper (the copies' `portal` edits in scripts/check-copy.mjs). The wrapper draws no box of its own:
+   no CP page background in our topbar, and its buttons stay items of the topbar slot's row (flex, gap 8px, as CP's
+   .topbar-actions). */
+.cp-scope.cp-portal { display: contents; }
+
+/* Our styles.css styles some of the classes CP uses too. Where one of our rules sets a property CP's own CSS leaves alone, it
+   reaches the copied screens. These put CP's own value back (found by comparing every element of the screen with and
+   without our styles.css, Task 6). Left alone, because nothing shows: the loading veil's transitions (the veil never shows
+   on CP pages: CP's reads don't feed it), .seg-thumb's z-index, .stage-dot's flex, .stage-pills' flex-wrap (CP's is a grid),
+   .city-chip's nowrap, .preset-bar's position, the topbar buttons' display (flex items either way). */
+.cp-scope { accent-color: auto; }   /* ours colours every checkbox and radio with our brand */
+/* Ours is a wrapping flex row; CP's is CSS columns (masonry, one column in the card popup), which a flex box ignores. */
+.cp-scope .expand-inner { display: block; row-gap: normal; }
+.cp-scope .city-tabs .tab-active { box-shadow: none; }
+/* Ours pins Direct's filter popup's close button (margin-left: 0); CP's shares the free space with the preset bar. */
+.cp-scope .filter-modal .modal-head-row .modal-close { margin-left: auto; }
+/* Our toast is a bordered, clickable card in a row; CP's is a plain pill. */
+.cp-scope .toast { display: block; border: none; cursor: auto; }
+/* Ours makes topbar and toolbar buttons 34px tall; CP's keep their own height. */
+.cp-scope .toolbar :is(.btn-primary, .btn-ghost), .cp-scope.cp-portal :is(.btn-primary, .btn-ghost) { height: auto; }

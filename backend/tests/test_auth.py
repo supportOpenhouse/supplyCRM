@@ -59,7 +59,7 @@ def test_me_reads_the_database():
     d = seed_direct_user("b@openhouse.in", role="admin", cities=["Noida"], name="Bee")
     tok = auth._issue_jwt({"email": "b@openhouse.in", "name": "Old name"})
     user = client.get("/api/auth/me", headers=bearer(tok)).get_json()["user"]
-    assert user == {"id": d["id"], "email": "b@openhouse.in", "name": "Bee", "role": "admin", "cities": ["Noida"], "pages": sorted(access.PAGES), "read_only": ""}, user
+    assert user == {"id": d["id"], "email": "b@openhouse.in", "name": "Bee", "role": "admin", "cities": ["Noida"], "pages": sorted(p for p in access.PAGES if not p.startswith("cp_")), "read_only": ""}, user
 
 
 def test_member_is_403_on_admin_routes():

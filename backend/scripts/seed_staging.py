@@ -154,6 +154,7 @@ def seed_cp(conn):
     city = {n: ins(cur, "cities", name=n, rm_name="Seed RM", rm_phone="9000000061")["id"] for n in ("Noida", "Gurgaon", "Ghaziabad")}
     rm = ins(cur, "rms", name="Rita CP-RM", phone="9000000062", email="rita.rm@openhouse.in", is_active=True, city_id=city["Noida"], city="Noida", is_manager=False)
     mgr = ins(cur, "rms", name="Manoj CP-Manager", phone="9000000063", email="manoj.mgr@openhouse.in", is_active=True, city_id=city["Noida"], city="Noida", is_manager=True)
+    ins(cur, "rms", name="Vera CP-Viewer", phone="9000000064", email="vera.viewer@openhouse.in", is_active=True, city_id=city["Noida"], city="Noida", is_viewer=True)
     cp1 = ins(cur, "channel_partners", cp_code="CPSEED01", name="Kiran Partner", phone="9000000041", company="Kiran Realty", city_id=city["Gurgaon"], city="Gurgaon", is_active=True, role="cp", rm_id=rm["id"])
     cp2 = ins(cur, "channel_partners", cp_code="CPSEED02", name="Lata Partner", phone="9000000042", company="Lata Estates", city_id=city["Noida"], city="Noida", is_active=True, role="cp", rm_id=rm["id"])
     ins(cur, "channel_partners", cp_code="CPADMIN1", name="Staging CP Admin", phone="9000000043", is_active=True, is_admin=True, role="admin", email="staging.admin@openhouse.in")
@@ -166,6 +167,10 @@ def seed_cp(conn):
         (cp2, "Seed Heights", "Noida", "T2", "0501", 2, 1150, 12500000, "Submitted", "OHLNC0004", None, None),
         (cp2, "Seed Heights", "Noida", "T3", "0911", 3, 1650, 18200000, "Visit Requested", "OHLNC0005", None, None),
         (cp1, "Palm Test Residency", "Gurgaon", "T4", "0402", 2, 1210, 15000000, "Price Rejected", "OHLGC0006", None, "Price too high"),
+        (cp2, "Seed Heights", "Noida", "T4", "1102", 3, 1700, 19000000, "Visit Completed", "OHLNC0007", None, None),
+        (cp1, "Palm Test Residency", "Gurgaon", "T1", "1501", 4, 2400, 41000000, "Closure", "OHLGC0008", None, None),
+        (cp1, "Sample Vihar", "Ghaziabad", "A", "0101", 2, 1050, 7200000, "Rejected", "OHLGHC0009", None, "Dead - Sold"),
+        (cp2, "Seed Heights", "Noida", "T2", "0302", 2, 1150, 12100000, "Visit Cancelled", "OHLNC0010", None, None),
     ]
     for i, (cp, socn, c, tower, unit, bhk, sqft, ask, status, pid, fuid, reason) in enumerate(S):
         s = ins(cur, "submissions", cp_id=cp["id"], society_id=soc[socn], society_name=socn, society=socn, city=c, city_id=city[c], tower=tower, unit_no=unit, bhk=bhk, sqft=sqft,
@@ -175,7 +180,8 @@ def seed_cp(conn):
         if status not in ("Submitted",):
             ins(cur, "submission_events", submission_id=s["id"], actor_rm_id=rm["id"], kind="status", from_status="Submitted", to_status=status, created_at=ago(20 - i * 3))
     ins(cur, "activity_log", actor_id=rm["id"], actor_type="rm", action="login", category="auth", dashboard="CP Portal", details={"seed": True})
-    return {"cities": 3, "rms": 2, "channel_partners": 3, "societies_irr": 3, "society_rm_mappings": 1, "submissions": len(S), "submission_events": 11, "activity_log": 1}
+    return {"cities": 3, "rms": 3, "channel_partners": 3, "societies_irr": 3, "society_rm_mappings": 1, "submissions": len(S),
+            "submission_events": len(S) + sum(1 for row in S if row[8] != "Submitted"), "activity_log": 1}
 
 
 def main():
@@ -201,6 +207,7 @@ def main():
   OHGD9006 scheduled today + direct_demand_priority + pricing comments | OHGD9007 is_dead (visit cancelled) | OHGD9008 Cancelled Post Token (is_token_refunded) |
   OHND9009 Future Prospect | OHND9010 handover | OHGZ9011 visit done + offer | OHGZ9012 CP-linked scheduled | OHND9013 follow-up set then cleared + starred |
   OHND9014 no visit | OHGD9015 token requested, approval pending. The Direct lead for Seed Heights T1 0701 is the same flat as OHND9001 / CP OHLNC0001 (match review).
+  CP staff: rita.rm@openhouse.in (CP rm), manoj.mgr@openhouse.in (CP manager), vera.viewer@openhouse.in (CP viewer); 10 CP submissions, every stage.
   Login: staging.admin@openhouse.in (Direct admin, Forms admin, Tracker admin, CP admin).""")
 
 

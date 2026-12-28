@@ -15,7 +15,7 @@ from flask.json.provider import DefaultJSONProvider
 from flask_compress import Compress
 from flask_cors import CORS
 
-from . import config, direct
+from . import config, cp, direct
 from .api import analytics as analytics_api
 from .api import approvals as approvals_api
 from .api import auth as auth_api
@@ -39,15 +39,25 @@ from .db import get_conn, get_cp_conn
 logging.basicConfig(level=getattr(logging, config.LOG_LEVEL, logging.INFO))
 
 
+# The copied apps' paths answer in their own app's JSON. Direct's provider: NUMERIC → numbers, dates Flask's default.
+# CP's app has none of its own: Flask's default for everything (Decimal → string too).
+FLASK_DATES = ("/api/direct/", "/api/cp/")
+FLASK_ALL = ("/api/cp/",)
+
+
 class _JSONProvider(DefaultJSONProvider):
-    """NUMERIC → JSON numbers; datetimes/dates → ISO-8601 (Flask's default is RFC 822), except under /api/direct/: the copied
-    screens get Direct's own form, Flask's default, which reads a naive time as UTC (ISO without an offset reads as local)."""
+    """NUMERIC → JSON numbers; datetimes/dates → ISO-8601 (Flask's default is RFC 822), except under FLASK_DATES: the copied
+    screens get their app's own form, Flask's default, which reads a naive time as UTC (ISO without an offset reads as local);
+    under FLASK_ALL Flask's default does everything."""
 
     @staticmethod
     def default(o):
+        path = request.path if has_request_context() else ""
+        if path.startswith(FLASK_ALL):
+            return DefaultJSONProvider.default(o)
         if isinstance(o, Decimal):
             return int(o) if o == o.to_integral_value() else float(o)
-        if isinstance(o, (datetime, date)) and not (has_request_context() and request.path.startswith("/api/direct/")):
+        if isinstance(o, (datetime, date)) and not path.startswith(FLASK_DATES):
             return o.isoformat()
         return DefaultJSONProvider.default(o)
 
@@ -97,6 +107,7 @@ def create_app() -> Flask:
     app.register_blueprint(logs_api.bp)
     app.register_blueprint(team_api.bp)
     direct.register(app)
+    cp.register(app)
 
     # The slow caches are kept warm per worker by gunicorn.conf.py (post_worker_init), never here: see there.
     return app

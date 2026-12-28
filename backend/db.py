@@ -2,7 +2,8 @@
 
 Three lazily-created connection pools, one per DSN: app DB = Direct Inventory
 (read/write, maxconn 10), properties DB (read-only, maxconn 9) and CP Inventory
-Portal DB (read-only, maxconn 9; 9 = 4 request threads + 3 keep-warm + 2 refreshes per process). get_conn()/get_props_conn()/get_cp_conn() hand out a
+Portal DB (read-only, maxconn 9; 9 = 4 request threads + 3 keep-warm + 2 refreshes per process), plus small
+named writer pools and CP's own read/write one (get_cp_app_conn). get_conn()/get_props_conn()/get_cp_conn() hand out a
 thin wrapper that behaves exactly like a raw psycopg2 connection, except that
 .close() returns the connection to its pool (rolling back any open
 transaction, and discarding broken connections) instead of closing it. If a
@@ -171,6 +172,13 @@ def get_cp_write_conn():
     if not config.CP_WRITE_DB_URL:
         raise RuntimeError("CP_WRITE_DB_URL is not set")
     return _checkout(config.CP_WRITE_DB_URL, maxconn=2, name="cpwrite")
+
+
+def get_cp_app_conn():
+    """READ/WRITE CP Inventory Portal DB for CP's copied backend (backend/cp/: its get_app_conn), own pool, CP's size."""
+    if not config.CP_DB_URL:
+        raise RuntimeError("CP_DB_URL is not set")
+    return _checkout(config.CP_DB_URL, maxconn=10, name="cpapp")
 
 
 def get_cp_conn():

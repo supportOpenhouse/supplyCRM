@@ -1,5 +1,5 @@
 // Shell, not a copy: the Direct Inventory section, one row per in-app path, in sidebar order. Read by ../App.jsx (routes,
-// lazy screens), ../components/Layout.jsx (sidebar + topbar titles) and ../../scripts/check-direct-copy.mjs (kept screens,
+// lazy screens), ../components/Layout.jsx (sidebar + topbar titles) and ../../scripts/check-copy.mjs direct (kept screens,
 // Direct's route names). Who may open a page is the server's: `page` = its key in backend/services/access.py PAGES.
 //   path   in-app path (Direct's own path under /direct; Direct's '/' = '/direct')
 //   page   access key                   title  topbar title (Direct's TITLES)

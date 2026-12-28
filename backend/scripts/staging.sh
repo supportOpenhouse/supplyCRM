@@ -13,6 +13,8 @@ export DATABASE_URL="$L/scrm_direct" PROPERTIES_DB_URL="$L/scrm_props" CP_DB_URL
 export JWT_SECRET="local-staging-only" DEV_LOGIN_EMAIL="staging.admin@openhouse.in" ALLOWED_EMAIL_DOMAIN="openhouse.in"
 export FRONTEND_ORIGIN="http://localhost:5174" FLASK_ENV="development" LOG_LEVEL="INFO"
 export LEGACY_SHEET_URL="" GOOGLE_SERVICE_ACCOUNT_JSON="" TMD_API_URL="" TMD_SUPPLY_KEY="" INTERAKT_API_KEY="" SUPPLY_CRM_KEY=""
+# int(os.getenv(NAME, default)) in CP's copied config and app.py's PORT: a blanked "" would crash them, so give their defaults
+export FORMS_APP_TIMEOUT_SECONDS=10 OTP_EXPIRY_MINUTES=5 OTP_MAX_ATTEMPTS=5 OTP_SEND_RATE_LIMIT=3 PORT=5070
 
 # ponytail: refuse anything but localhost for every *_URL that is set
 for k in $(env | grep -oE '^[A-Z_]*_URL=' | tr -d =); do
