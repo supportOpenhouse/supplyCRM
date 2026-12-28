@@ -11,6 +11,7 @@ A flat is seen when ANY of the person's sections finds one of its records (an ad
 """
 from __future__ import annotations
 
+from .. import config
 from ..db import get_cp_conn
 from . import people
 
@@ -20,6 +21,7 @@ PAGES: dict[str, set[str]] = {
     "performance": {MANAGERS},
     **{p: {ADMINS} for p in ("analytics", "approvals", "payouts", "partners", "match_review", "logs", "team")},
     # Direct's screens: "direct:any" = has a Direct row, "direct:<role>" = that role there. Our admins are Direct's.
+    # While config.DIRECT_ADMINS_ONLY is on, only admins get any of them (can).
     **{f"direct_{p}": {"direct:any"} for p in ("home", "leads", "qualified", "follow_ups", "visits", "pipeline", "rejected", "my_report", "profile")},
     "direct_call_log": {"direct:rm", "direct:manager"},
     "direct_report": {"direct:manager"},
@@ -38,6 +40,8 @@ def is_manager(p: dict) -> bool:
 
 def can(p: dict, page: str) -> bool:
     who, d = PAGES[page], p["direct"]
+    if config.DIRECT_ADMINS_ONLY and page.startswith("direct_"):
+        return people.is_admin(p)
     return bool(people.is_admin(p) or EVERYONE in who or MANAGERS in who and is_manager(p)
                 or d and who & {"direct:any", f"direct:{d['role']}"})
 

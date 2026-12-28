@@ -4,6 +4,7 @@ import os
 from datetime import date, datetime
 from unittest.mock import patch
 
+from backend import config
 from backend.app import create_app
 from backend.direct.api.inventory import maintenance
 from backend.tests import throwaway
@@ -12,6 +13,7 @@ from backend.tests.throwaway import bearer, one, seed
 
 throwaway.use()
 throwaway.no_http()
+config.DIRECT_ADMINS_ONLY = False    # Direct's own roles, under the admins-only switch (that one: test_direct_auth)
 app = create_app()
 client = app.test_client()
 

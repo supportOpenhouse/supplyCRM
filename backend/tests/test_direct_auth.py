@@ -13,6 +13,8 @@ from backend.tests.test_people import seed_direct_user, seed_forms_user
 from backend.tests.throwaway import bearer
 
 throwaway.use()
+ADMINS_ONLY = config.DIRECT_ADMINS_ONLY       # as shipped
+config.DIRECT_ADMINS_ONLY = False              # Direct's own roles; test_admins_only turns it on
 app = create_app()
 
 
@@ -119,6 +121,22 @@ def test_pages():
     assert direct_pages("admin") == ANY | ADMIN_ONLY | {"direct_call_log", "direct_report"}, direct_pages("admin")
 
 
+def test_admins_only():
+    """As shipped: RMs and managers get no Direct page and no Direct API; admins get both, and our own pages are unchanged."""
+    assert ADMINS_ONLY is True
+    throwaway.reset()
+    for role in ("rm", "manager", "admin"):
+        seed_direct_user(f"{role}@openhouse.in", role=role)
+    pages = lambda role: set(access.pages(people.who(f"{role}@openhouse.in")))
+    before = {role: pages(role) for role in ("rm", "manager", "admin")}
+    with patch.object(config, "DIRECT_ADMINS_ONLY", True):
+        for role in ("rm", "manager"):
+            assert pages(role) == {k for k in before[role] if not k.startswith("direct_")} != before[role], pages(role)
+            r = me(f"{role}@openhouse.in")
+            assert r.status_code == 403 and r.get_json() == {"error": "No Direct Inventory access"}, (r.status_code, r.get_json())
+        assert pages("admin") == before["admin"] and me("admin@openhouse.in").status_code == 200
+
+
 if __name__ == "__main__":
     test_throwaway_blanks_direct_config()
     test_direct_me_shape()
@@ -128,5 +146,6 @@ if __name__ == "__main__":
     test_inactive_direct_row_refused()
     test_role_rule_is_directs()
     test_pages()
+    test_admins_only()
     throwaway.reset()
     print("ok")

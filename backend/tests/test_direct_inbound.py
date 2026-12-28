@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import requests
 
+from backend import config
 from backend.app import create_app
 from backend.direct import config as direct_config
 from backend.tests import throwaway
@@ -14,6 +15,7 @@ from backend.tests.throwaway import bearer, one, seed
 
 throwaway.use()
 throwaway.no_http()
+config.DIRECT_ADMINS_ONLY = False    # Direct's own roles, under the admins-only switch (that one: test_direct_auth)
 app = create_app()
 client = app.test_client()
 

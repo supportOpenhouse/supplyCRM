@@ -36,6 +36,8 @@ DEV_LOGIN_EMAIL       = os.environ.get("DEV_LOGIN_EMAIL", "").strip().lower()
 
 # RMs and managers may look but not change anything for now (user, Dec 28 2026); this is the text they get. "" = their Tracker edits are on again.
 MEMBERS_READ_ONLY     = "READ ONLY FOR YOU AS OF NOW"
+# The Direct Inventory section (its pages and /api/direct) is for admins only for now (user, Dec 28 2026). False = Direct's own roles again.
+DIRECT_ADMINS_ONLY    = True
 
 # Analytics results are cached in-process this long (leadership reads them weekly).
 ANALYTICS_TTL_HOURS   = float(os.environ.get("ANALYTICS_TTL_HOURS", "6") or 6)
