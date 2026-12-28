@@ -17,6 +17,7 @@ from backend.tests.test_units import rec
 from backend.tests.throwaway import one, seed
 
 throwaway.use()
+config.MEMBERS_READ_ONLY = ""    # the rules under the view-only switch (that one: test_access)
 app = create_app()
 client = app.test_client()
 KEY = "test-key"

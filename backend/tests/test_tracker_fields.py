@@ -3,7 +3,7 @@ Run: python -m backend.tests.test_tracker_fields"""
 import threading
 import time
 
-from backend import writes
+from backend import config, writes
 from backend.api import auth, units as api_units
 from backend.app import create_app
 from backend.services import tracker
@@ -14,6 +14,7 @@ from backend.tests.test_units import rec
 from backend.tests.throwaway import one, seed
 
 throwaway.use()
+config.MEMBERS_READ_ONLY = ""    # the rules under the view-only switch (that one: test_access)
 app = create_app()
 client = app.test_client()
 VIEW, COMM, MGR = "Viewers cannot make edits", "Commenters can only edit comments and status", "Managers can edit comments, status, and POC only"

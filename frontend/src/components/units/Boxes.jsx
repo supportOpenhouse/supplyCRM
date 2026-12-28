@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client.js';
 import { formatDateShort } from '../../utils/format.js';
 import useGet from '../../utils/useGet.js';
+import ReadOnly from '../ReadOnly.jsx';
 
 // The Supply Closure Tracker's Mails and Seller App sections (api/boxes.py), as tabs of the Supply Tracker dropdown (UnitDropdown).
 // Non-LEGACY flats only. Only TMD links over https are followed or opened.
@@ -145,7 +146,7 @@ function Papers({ id, papers, group, title, canUpload, reload }) {
                   </div>
                 ))}
                 {canUpload && SLOTS.includes(p.slot) && (busy === p.slot ? <div className="muted">Uploading…</div>
-                  : <button type="button" className="btn-ghost" disabled={!!busy} onClick={() => pick(p)}>Upload</button>)}
+                  : <ReadOnly><button type="button" className="btn-ghost" disabled={!!busy} onClick={() => pick(p)}>Upload</button></ReadOnly>)}
               </td>
             </tr>
           ))}

@@ -9,6 +9,7 @@ import { flatName, statusColor } from './bits.jsx';
 import { Mails, SellerAppBox } from './Boxes.jsx';
 import FieldEdits, { StatusField } from './FieldEdits.jsx';
 import FollowUp from './FollowUp.jsx';
+import ReadOnly from '../ReadOnly.jsx';
 import Notes from './Notes.jsx';
 
 const IST = { timeZone: 'Asia/Kolkata' };
@@ -174,8 +175,8 @@ export default function UnitDropdown({ id, onChange }) {
           items={[['price', 'Pricing'], ['sizes', 'Sizes in society', u.society_info.sizes.length], ['homes', 'Our inventory', u.society_info.homes.length]]} />}
         {tab === 'timeline' && <Pills label="Filter timeline" value={kind} onPick={setKind} items={[['all', 'ALL', u.activity.length], ['call', 'Calls', count('call')], ['note', 'Comments', count('note')], ['stage', 'Stages & updates', count('stage')]]} />}
         <div className="ud-tools">
-          <StatusField id={u.id} onChange={changed} />
-          <label className="muted">Followup Date <FollowUp id={u.id} onChange={changed} /></label>
+          <ReadOnly><StatusField id={u.id} onChange={changed} /></ReadOnly>
+          <ReadOnly><label className="muted">Followup Date <FollowUp id={u.id} onChange={changed} /></label></ReadOnly>
         </div>
         <Link className="btn-link" to={`/units/${u.id}`}>Open full page</Link>
       </div>
@@ -186,7 +187,7 @@ export default function UnitDropdown({ id, onChange }) {
       {tab === 'society' && <Society u={u} tab={view} />}
       {tab === 'visit' && <Visit u={u} />}
       {tab === 'notes' && <Notes id={u.id} data={notes.data} error={notes.error} reload={notes.reload} onChange={changed} />}
-      {tab === 'edits' && <FieldEdits id={u.id} onChange={changed} />}
+      {tab === 'edits' && <ReadOnly><FieldEdits id={u.id} onChange={changed} /></ReadOnly>}
       {tab === 'seller' && <SellerAppBox id={u.id} />}
       {tab === 'mails' && <Mails data={mails.data} error={mails.error} />}
     </div>

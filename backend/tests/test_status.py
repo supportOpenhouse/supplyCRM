@@ -1,6 +1,6 @@
 """Self-check for the status override (api/status.py) on the throwaway DB.
 Run: python -m backend.tests.test_status"""
-from backend import db
+from backend import config, db
 from backend.api import status as status_api, units as api_units
 from backend.app import create_app
 from backend.services import cp_mirror, tracker
@@ -12,6 +12,7 @@ from backend.tests.test_units import rec
 from backend.tests.throwaway import one, seed
 
 throwaway.use()
+config.MEMBERS_READ_ONLY = ""    # the rules under the view-only switch (that one: test_access)
 app = create_app()
 client = app.test_client()
 LOCKED = "This lead is Cancelled Post Token — its stage is locked and cannot be changed."

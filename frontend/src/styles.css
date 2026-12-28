@@ -2266,6 +2266,10 @@ button.cpm-item { width: 100%; text-align: left; font: inherit; color: inherit; 
 /* steps wrap onto rows instead of scrolling */
 .bx-steps { grid-auto-flow: row; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); overflow: visible; row-gap: 12px; }
 
+/* components/ReadOnly.jsx: a click on a disabled control lands on the fieldset, which shows the toast */
+.read-only { border: 0; margin: 0; padding: 0; min-width: 0; cursor: not-allowed; }
+.read-only :disabled { pointer-events: none; opacity: .6; }
+
 /* Supply Tracker dropdown: the tool row (Status, Followup Date, Open full page; at the right of the second head on every tab)
    and the Tracker's edit tabs (Closure edits, Seller App, Mails) */
 .ud-head > .ud-pills { flex: 0 1 auto; min-width: 0; }

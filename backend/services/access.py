@@ -5,7 +5,8 @@ A flat is seen when ANY of the person's sections finds one of its records (an ad
           ('Noida' also covers Greater Noida, not the reverse): Direct's own _scope_clause.
   CP      CP admin: every flat with a submission. Viewer: submissions in their city. RM / manager: the submission's RM
           (listing RM, else the partner's RM) is them or anyone below them in rms.manager_ids: CP's _scoped_city_filter.
-  Forms   the record's assigned_by EQUALS their Forms name or a name in their managed_team (trimmed, case as stored).
+  Forms   the record's assigned_by EQUALS their Forms name or a name in their managed_team (trimmed, case as stored),
+          or its field_exec equals a name in their managed_team (as in the Tracker: the team's visits, not their own).
           Someone in the Tracker without a Forms row is matched on their name.
 """
 from __future__ import annotations
@@ -61,13 +62,15 @@ def cp_team(p: dict) -> set[int]:
         conn.close()
 
 
+def forms_team(p: dict) -> set[str]:
+    """The names in their Forms managed_team."""
+    return {n.strip() for n in ((p["forms"] or {}).get("managed_team") or []) if n and n.strip()}
+
+
 def forms_names(p: dict) -> set[str]:
     f = p["forms"]
-    if f:
-        names = [f["name"], *(f["managed_team"] or [])]
-    else:
-        names = [p["name"]] if p["tracker"] else []
-    return {n.strip() for n in names if n and n.strip()}
+    own = f["name"] if f else p["name"] if p["tracker"] else None
+    return forms_team(p) | ({own.strip()} if own and own.strip() else set())
 
 
 def _expand(cities: list[str]) -> set[str]:
@@ -87,7 +90,7 @@ def _seer(p: dict, team: set[int] | None):
     d, cp = p["direct"], p["cp"]
     if team is None:
         team = cp_team(p)
-    names = forms_names(p)
+    names, team_names = forms_names(p), forms_team(p)
     manager_of = _expand(d["cities"] or []) if d and d["role"] == "manager" else set()
     viewer_city = (cp["city"] or "").strip().lower() if cp and cp["role"] == "viewer" else None
 
@@ -97,7 +100,7 @@ def _seer(p: dict, team: set[int] | None):
         if r["kind"] == "C":
             return bool(cp) and (cp["kind"] == "admin" or r["rm_id"] in team
                                  or bool(viewer_city) and (r["city"] or "").strip().lower() == viewer_city)
-        return (r["owner"] or "").strip() in names
+        return (r["owner"] or "").strip() in names or (r["field_exec"] or "").strip() in team_names
 
     return lambda flat: any(rec(r) for r in flat["records"])
 

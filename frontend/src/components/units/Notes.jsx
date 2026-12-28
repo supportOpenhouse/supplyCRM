@@ -3,6 +3,7 @@ import { api } from '../../api/client.js';
 import { toast } from '../../utils/toast.js';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import PageState from '../PageState.jsx';
+import ReadOnly from '../ReadOnly.jsx';
 
 const IST = { timeZone: 'Asia/Kolkata' };
 const when = (iso) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: false, ...IST });
@@ -58,7 +59,7 @@ export default function Notes({ id, data, error, reload, onChange }) {
         {data.notes.map((n) => (
           <li key={n.id} className="ud-note">
             <div><strong>{n.author_name}</strong><span className="muted"> · {n.source === 'imported' ? (n.note_date ? day(n.note_date) : 'undated') : when(n.created_at)}{n.updated_at && ' (edited)'}{n.source === 'imported' && [' · imported', n.kind, n.author_source].filter(Boolean).join(' · ').replace(' · imported · ', ' · imported ')}</span>
-              {n.author_email && n.author_email.toLowerCase() === user.email.toLowerCase() && editing !== n.id && <> <button type="button" className="btn-link" onClick={() => { setEditing(n.id); setDraft(n.note); }}>Edit</button></>}
+              {n.author_email && n.author_email.toLowerCase() === user.email.toLowerCase() && editing !== n.id && <> <button type="button" className="btn-link" onClick={() => { if (user.read_only) { toast(user.read_only); return; } setEditing(n.id); setDraft(n.note); }}>Edit</button></>}
             </div>
             {editing === n.id ? (
               <>
@@ -80,7 +81,7 @@ export default function Notes({ id, data, error, reload, onChange }) {
         ))}
       </ol>
       {data.can_post && (
-        <div className="ud-note ud-add">
+        <ReadOnly><div className="ud-note ud-add">
           <label htmlFor={`note-${id}`}>Add a note</label>
           <textarea id={`note-${id}`} rows={2} value={text} placeholder="Write a note… (Enter to send, Shift+Enter for new line)" onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!busy) post(); } }} />
@@ -90,7 +91,7 @@ export default function Notes({ id, data, error, reload, onChange }) {
             <button type="button" className="btn-ghost" title="Attach a file (max 10 MB)" aria-label={file ? undefined : 'Attach a file'} onClick={() => picker.current.click()}>{file ? file.name : '📎'}</button>
             {file && <button type="button" className="btn-link" onClick={() => { setFile(null); picker.current.value = ''; }}>Remove</button>}
           </div>
-        </div>
+        </div></ReadOnly>
       )}
     </>
   );

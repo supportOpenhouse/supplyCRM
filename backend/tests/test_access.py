@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from psycopg2.extras import Json
 
+from backend import config
 from backend.api import auth
 from backend.api import units as units_api
 from backend.app import create_app
@@ -30,7 +31,7 @@ def flat(direct=None, cp=None, forms=None, city="Gurgaon"):
     if cp is not None:
         recs.append({"kind": "C", "ref": "C1", "city": city, "rm_id": None, **cp})
     if forms is not None:
-        recs.append({"kind": "F", "ref": "F1", "city": city, "owner": forms["assigned_by"]})
+        recs.append({"kind": "F", "ref": "F1", "city": city, "owner": forms["assigned_by"], "field_exec": forms.get("field_exec")})
     return {"city": city, "records": recs}
 
 
@@ -69,6 +70,14 @@ def test_forms_team_and_tracker_name():
     assert access.sees(t, flat(forms={"assigned_by": "Tara"})) and not access.sees(t, flat(forms={"assigned_by": "Tara S"}))
     both = person(tracker={"role": "member"}, forms={"name": "Forms Name", "managed_team": None}, name="Tara")
     assert not access.sees(both, flat(forms={"assigned_by": "Tara"}))   # with a Forms row, the Forms name decides
+
+
+def test_team_field_exec():
+    boss = person(forms={"name": "Boss", "managed_team": ["Ravi "]})
+    assert access.sees(boss, flat(forms={"assigned_by": "Other", "field_exec": " Ravi"}))       # a team member did the visit (Tracker rule)
+    assert not access.sees(boss, flat(forms={"assigned_by": "Other", "field_exec": "Boss"}))    # their own name counts as POC only
+    assert not access.sees(boss, flat(forms={"assigned_by": "Other", "field_exec": None}))
+    assert not access.sees(person(forms={"name": "Ravi", "managed_team": None}), flat(forms={"assigned_by": "Other", "field_exec": "Ravi"}))
 
 
 def test_direct_manager_by_city():
@@ -250,6 +259,34 @@ def test_refresh_is_admin_only():
         api_units._flats.refresh = real
 
 
+def test_members_may_only_look():
+    """Every write of ours answers an RM and a manager with the view-only text; an admin and the Tracker's tickets get past it."""
+    throwaway.reset()
+    seed_direct_user("ad@openhouse.in", role="admin")
+    seed_forms_user("rm@openhouse.in", name="Ravi")
+    seed_direct_user("mgr@openhouse.in", role="manager", cities=["Noida"])
+    text = config.MEMBERS_READ_ONLY
+    assert text == "READ ONLY FOR YOU AS OF NOW", text
+    writes = [(m, r.rule) for r in app.url_map.iter_rules() for m in r.methods - {"GET", "HEAD", "OPTIONS"}
+              if r.rule.startswith("/api/") and not r.rule.startswith(("/api/direct/", "/api/cp/", "/api/auth/"))]
+    assert len(writes) >= 17, writes
+    for method, rule in writes:
+        url = rule.replace("<int:", "<").replace("<ref>", "F1").replace("<uid>", "F1").replace("<field>", "pricing_comments").replace("<name>", "cp")
+        for i in ("note_id", "listing_id", "decision_id"):
+            url = url.replace(f"<{i}>", "1")
+        assert "<" not in url, url
+        for who in ("rm@openhouse.in", "mgr@openhouse.in"):
+            r = client.open(url, method=method, headers=bearer_for(who), json={})
+            want = "forbidden" if rule == "/api/units/refresh" else text                # admins only, for everyone else, whatever the switch
+            assert r.status_code == 403 and r.get_json()["error"] == want, (method, rule, who, r.status_code, r.get_json())
+    me = lambda who: client.get("/api/auth/me", headers=bearer_for(who)).get_json()["user"]["read_only"]
+    assert (me("rm@openhouse.in"), me("mgr@openhouse.in"), me("ad@openhouse.in")) == (text, text, "")
+    note = lambda **h: client.post("/api/notes/upload-ticket", json={}, headers=h).get_json()
+    assert note(**bearer_for("ad@openhouse.in")).get("error") != text
+    ticketed = client.post("/api/price-checks/F1/submit", json={}, headers={"X-Supply-Ticket": "x"})
+    assert ticketed.status_code == 401, ticketed.get_json()                             # judged on its ticket, not on the switch
+
+
 def test_admin_sees_everything():
     seed_world()
     seed_direct_user("ad@openhouse.in", role="admin")
@@ -270,6 +307,7 @@ if __name__ == "__main__":
     test_exact_name_not_substring()
     test_union_of_roles()
     test_forms_team_and_tracker_name()
+    test_team_field_exec()
     test_direct_manager_by_city()
     test_cp_rules()
     test_admin_sees_all_and_pages()
@@ -277,6 +315,7 @@ if __name__ == "__main__":
     test_every_list_matches_its_scope()
     test_manager_performance_is_scoped()
     test_refresh_is_admin_only()
+    test_members_may_only_look()
     test_admin_sees_everything()
     throwaway.reset()
     print("ok")

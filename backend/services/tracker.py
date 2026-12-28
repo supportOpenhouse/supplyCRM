@@ -78,8 +78,7 @@ def _acts_on(p: dict, r: dict) -> bool:
     field exec in their managed_team. Direct and CP scopes don't count."""
     if people.is_admin(p):
         return True
-    team = {n.strip() for n in ((p["forms"] or {}).get("managed_team") or []) if n and n.strip()}
-    return (r["owner"] or "").strip() in access.forms_names(p) or (r["field_exec"] or "").strip() in team
+    return (r["owner"] or "").strip() in access.forms_names(p) or (r["field_exec"] or "").strip() in access.forms_team(p)
 
 
 def actor(p: dict) -> tuple[str, str]:

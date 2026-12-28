@@ -50,8 +50,10 @@ def _user(person: dict) -> dict:
 
 
 def _public_user(user: dict) -> dict:
-    """What the frontend gets: g.user without the raw person, plus the pages they may open (access.can)."""
-    return {**{k: v for k, v in user.items() if k != "person"}, "pages": access.pages(user["person"])}
+    """What the frontend gets: g.user without the raw person, plus the pages they may open (access.can)
+    and, for someone who may only look, the text to show when they try an action (read_only)."""
+    return {**{k: v for k, v in user.items() if k != "person"}, "pages": access.pages(user["person"]),
+            "read_only": config.MEMBERS_READ_ONLY if user["role"] != "admin" else ""}
 
 
 NO_ACCESS = "No Supply CRM access for this email. CP staff: ask an admin to add your email to the CP portal."
@@ -120,7 +122,8 @@ def require_auth(*allowed_roles: str):
     """Decorator: require a valid JWT and (optionally) one of allowed_roles ("admin" = people.is_admin, else "member").
 
     The person is read from the database on every request (people.who), so a deactivated or removed person is
-    refused at once. On success, sets `g.user = {id, email, name, role, cities, person}`.
+    refused at once. While config.MEMBERS_READ_ONLY is set, only admins get past a request that isn't a read.
+    On success, sets `g.user = {id, email, name, role, cities, person}`.
     """
     def deco(fn):
         @wraps(fn)
@@ -134,6 +137,8 @@ def require_auth(*allowed_roles: str):
             g.user = _user(person)
             if allowed_roles and g.user["role"] not in allowed_roles:
                 return jsonify({"error": "forbidden"}), 403
+            if config.MEMBERS_READ_ONLY and g.user["role"] != "admin" and request.method not in ("GET", "HEAD", "OPTIONS"):
+                return jsonify({"error": config.MEMBERS_READ_ONLY}), 403
             return fn(*args, **kwargs)
         return wrapper
     return deco
