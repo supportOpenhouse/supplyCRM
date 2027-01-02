@@ -15,7 +15,7 @@ import { FORMS_PAGES, formsTitle } from '../forms/pages.js';
 import * as CpIcons from '../cp/components/icons.jsx';
 
 // Modules ported from Direct / CP portals get a nav entry + TITLES key here. Also read by pages/Profile.jsx.
-export const TITLES = { home: 'Home', units: 'Supply Tracker', leads: 'Leads', visits: 'Visits', 'price-checks': 'Price checks', 'match-review': 'Match review', approvals: 'Approvals', payouts: 'CP payouts', partners: 'Channel partners', performance: 'Performance', analytics: 'Analytics', logs: 'Logs', users: 'Users', profile: 'My Profile' };
+export const TITLES = { home: 'Home', units: 'Closure dashboard', leads: 'Leads', visits: 'Visits', 'price-checks': 'Price checks', 'match-review': 'Match review', approvals: 'Approvals', payouts: 'CP payouts', partners: 'Channel partners', performance: 'Performance', analytics: 'Analytics', logs: 'Logs', users: 'Users', profile: 'My Profile' };
 // Pages that cover every app: in the main sidebar, and in the Direct, CP and Forms tabs too, under that tab's address (/direct/logs, /cp/users),
 // so its sidebar stays. Routes: App.jsx.
 const SHARED = [{ to: '/logs', page: 'logs', label: 'Logs', Icon: IconLogs }, { to: '/users', page: 'users', label: 'Users', Icon: IconUser }];
@@ -123,7 +123,7 @@ export default function Layout() {
           {section('Work', [
             { to: '/home', page: 'home', label: 'Home', Icon: IconHome },
             { to: '/leads', page: 'leads', label: 'Leads', Icon: IconLeads },
-            { to: '/units', page: 'units', label: 'Supply Tracker', Icon: IconTicketTag },
+            { to: '/units', page: 'units', label: 'Closure dashboard', Icon: IconTicketTag },
             { to: '/visits', page: 'visits', label: 'Visits', Icon: IconVisit },
             { to: '/price-checks', page: 'price_checks', label: 'Price checks', Icon: IconPhone },
             { to: '/match-review', page: 'match_review', label: 'Match review', Icon: IconQualified },

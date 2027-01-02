@@ -157,6 +157,7 @@ def one(ref: str):
     q = _qualification(r["ref"])
     events = sorted(detail["activity"] + _log_events(q["log"]), key=lambda e: e["at"], reverse=True)
     return jsonify({**svc.row(r, u), "phone": r.get("phone") or None, "cp_phone": r.get("cp_phone") or None, "flat": _row(u),
+                    "sub_id": r.get("sub_id"),   # a CP lead's submission: the Schedule visit modal books through it
                     "calls": _calls(u, r, d["owner_phone"]), "activity": events, "society_info": detail["society_info"], "sources": detail["sources"],
                     "occupancy": detail["occupancy"], "seller_lives": detail["seller_lives"],
                     "qualification": {k: q[k] for k in ("answers", "saved_by", "saved_at")},

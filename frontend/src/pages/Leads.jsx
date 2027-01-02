@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client.js';
+import ScheduleModal from '../components/ScheduleVisit.jsx';
 import SearchableMultiSelect from '../components/SearchableMultiSelect.jsx';
 import RecordingPlayer from '../direct/components/RecordingPlayer.jsx';
 import { formatPrice } from '../utils/format.js';
@@ -258,6 +259,7 @@ function Kv({ rows }) {
 }
 
 function Details({ d }) {
+  const [booking, setBooking] = useState(false);
   return (
     <>
       <h3 className="ld-h3">Lead details</h3>
@@ -268,7 +270,14 @@ function Details({ d }) {
         ['Floor', d.floor], ['Asking', formatPrice(d.ask)], ['OH price', formatPrice(d.oh_price)], ['Variation', d.variation == null ? '—' : `${d.variation > 0 ? '+' : ''}${d.variation}%`],
         ['Follow-up', d.follow_up ? rel(d.follow_up) : '—'], ['Locality', [d.micro_market, d.city].filter(Boolean).join(', ')], ['Created', fd(d.created)],
         ['Occupancy', d.occupancy], ['Also listed as', d.also.length ? d.also.join(', ') : '—']]} />
-      <div className="ld-acts"><Link className="btn-ghost" to={`/units/${encodeURIComponent(d.unit_id)}`}>Open in Supply Tracker ↗</Link></div>
+      <div className="ld-acts">
+        {/* a visit is booked here, once the lead is qualified (the Supply OS prototype's Lead details) */}
+        {d.stage === 'qualified' && (d.can_save
+          ? <button type="button" className="btn-primary" onClick={() => setBooking(true)}>Schedule visit</button>
+          : <span className="ld-note">{READ_ONLY}</span>)}
+        <Link className="btn-ghost" to={`/units/${encodeURIComponent(d.unit_id)}`}>Open in Closure dashboard ↗</Link>
+      </div>
+      {booking && <ScheduleModal lead={d} onClose={() => setBooking(false)} onDone={() => { setBooking(false); d.saved(); }} />}
     </>
   );
 }
@@ -346,7 +355,7 @@ function StageEditor({ d }) {
   const [follow, setFollow] = useState(todayPlus(1));
   const [busy, setBusy] = useState(false);
   if (!d.can_save) return null;
-  if (!d.picks.includes(d.stage)) return <p className="ld-note">This lead has moved past qualification: its stage changes in the Visits and Supply Tracker flows.</p>;
+  if (!d.picks.includes(d.stage)) return <p className="ld-note">This lead has moved past qualification: its stage changes on the Visits page and the Closure dashboard.</p>;
   const save = async () => {
     setBusy(true);
     const ok = await send('post', `/api/leads/${encodeURIComponent(d.ref)}/stage`, { stage, reason: stage === 'rejected' ? reason : null, follow_up: ['cnr', 'follow_up'].includes(stage) ? follow : null }, d.saved);

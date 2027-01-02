@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client.js';
@@ -6,12 +6,13 @@ import SearchableMultiSelect from '../components/SearchableMultiSelect.jsx';
 import { formatPrice } from '../utils/format.js';
 import { toast } from '../utils/toast.js';
 import useGet from '../utils/useGet.js';
+import { Modal } from '../components/ScheduleVisit.jsx';
 import '../visits.css';
 
 // The Visits page, after the Supply OS prototype's Visits view: Board (Scheduled → Completed by the FE → Approved by the POC), List and
-// Calendar, a drawer per visit, the Schedule visit modal and the POC's verification. Columns and saves: backend/api/visits.py.
-// Booking and cancelling go through Direct's and CP's own endpoints, so the Forms row, the lead's stage and the FE's WhatsApp
-// happen exactly as when the portals do it.
+// Calendar, a drawer per visit and the POC's verification. Columns and saves: backend/api/visits.py. A visit is booked from its
+// qualified lead on the Leads page (components/ScheduleVisit.jsx); cancelling goes through Direct's and CP's own endpoints, so the
+// Forms row, the lead's stage and the FE's WhatsApp happen exactly as when the portals do it.
 
 const IST = { timeZone: 'Asia/Kolkata' };
 const CITIES = ['Gurgaon', 'Noida', 'Ghaziabad'];
@@ -19,8 +20,6 @@ const RANGES = [['recent', 'Last 30 days & upcoming'], ['today', 'Today'], ['tom
   ['last_week', 'Last week'], ['month', 'This month'], ['all', 'Any date'], ['custom', 'Custom']];
 const KEYS = ['view', 'q', 'city', 'range', 'from', 'to', 'exec', 'owner', 'status', 'month', 'poc'];
 const COLS = [['sched', 'Scheduled', 'calendar', 'var(--vz-visit)'], ['comp', 'Completed', 'check', 'var(--brand)'], ['appr', 'Approved', 'star', 'var(--vz-onb)']];
-const HOURS = [9, 10, 11, 12, 13, 14, 15, 16, 17, 18];
-const ACCESS = ['Owner present', 'Keys with tenant · call 30 min before', 'Keys with CP', 'Keys with security / society office'];
 const CANCEL_REASONS = ['Owner unavailable', 'FE unavailable', 'Owner changed mind', 'Property sold', 'Other'];
 const CHECKS = [
   ['unit', 'Unit details', 'home', (d, r) => [d.bhk && `${d.bhk} BHK`, d.area && `${d.area} sqft`, d.flat?.floor && `floor ${d.flat.floor}`, d.tower && d.unit && `${d.tower}-${d.unit}`, d.ask && `ask ${formatPrice(d.ask)}`].filter(Boolean).join(' · ')],
@@ -47,8 +46,6 @@ const fdwIso = (iso) => fdIso(iso, { weekday: 'short', day: 'numeric', month: 's
 const fd = (t) => (t ? new Date(t).toLocaleDateString('en-IN', { ...IST, day: 'numeric', month: 'short' }) : '—');
 const fdt = (t) => (t ? new Date(t).toLocaleString('en-IN', { ...IST, day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '—');
 const relIso = (iso) => { const d = dayDiff(iso); return d === 0 ? 'Today' : d === 1 ? 'Tomorrow' : d === -1 ? 'Yesterday' : fdIso(iso); };
-const hLabel = (h) => (h === 0 ? '12 AM' : h < 12 ? `${h} AM` : h === 12 ? '12 PM' : `${h - 12} PM`);
-const slotLabel = (h) => `${hLabel(h)}–${hLabel(h + 1)}`;
 const toMin = (t) => { const m = /^(\d{1,2}):(\d{2})/.exec(String(t || '')); return m ? +m[1] * 60 + +m[2] : null; };
 const timeLabel = (t) => { const m = toMin(t); if (m == null) return t || '—'; const h = Math.floor(m / 60), mm = m % 60; return `${h % 12 || 12}${mm ? `:${String(mm).padStart(2, '0')}` : ''} ${h < 12 ? 'AM' : 'PM'}`; };
 const ini = (n) => String(n || '').replace(/^(Mr|Mrs|Ms)\.?\s+/i, '').split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
@@ -107,7 +104,6 @@ function pill(v) {
 export default function Visits() {
   const [f, set, open, setOpen] = useVisitFilters();
   const [typed, setTyped] = useState(f.q);
-  const [booking, setBooking] = useState(null);     // a qualified lead, or 'pick'
   useEffect(() => { const t = setTimeout(() => typed.trim() !== f.q && set({ q: typed.trim() }), 300); return () => clearTimeout(t); }, [typed]); // eslint-disable-line react-hooks/exhaustive-deps
   const view = f.view || 'board';
   const month = f.month || todayIso().slice(0, 7);
@@ -130,7 +126,6 @@ export default function Visits() {
               <button key={k} type="button" aria-pressed={view === k} onClick={() => set({ view: k === 'board' ? '' : k })}><Ic n={i} s={16} /> {l}</button>
             ))}
           </div>
-          <button type="button" className="vz-btn vz-pri" disabled={!data?.can_save} title={data && !data.can_save ? 'You can look at visits but not book them' : ''} onClick={() => setBooking('pick')}>Schedule visit</button>
         </div>
       </div>
 
@@ -157,10 +152,9 @@ export default function Visits() {
       {!data ? <div className="vz-note">Loading visits…</div>
         : view === 'list' ? <ListView data={data} f={f} set={set} onOpen={setOpen} />
           : view === 'cal' ? <CalendarView data={data} f={f} set={set} month={month} onOpen={setOpen} opts={opts} />
-            : <Board data={data} onOpen={setOpen} onBook={setBooking} />}
+            : <Board data={data} onOpen={setOpen} />}
 
       {open && <Drawer uid={open} onClose={() => setOpen(null)} onChanged={reload} />}
-      {booking && data && <ScheduleModal lead={booking === 'pick' ? null : booking} leads={data.to_schedule} onClose={() => setBooking(null)} onDone={() => { setBooking(null); reload(); }} />}
     </div>
   );
 }
@@ -183,7 +177,7 @@ function Card({ v, onOpen }) {
   );
 }
 
-function Board({ data, onOpen, onBook }) {
+function Board({ data, onOpen }) {
   const [more, setMore] = useState(false);
   const by = (k) => data.items.filter((v) => v.column === k);
   const due = (v) => v.status === 'overdue' || v.review?.action === 'visit_sent_back';
@@ -201,11 +195,11 @@ function Board({ data, onOpen, onBook }) {
           <div className="vz-kcards">
             {k === 'sched' && q.length > 0 && (
               <div className="vz-kq">
-                <small>Qualified, not yet scheduled · {q.length}</small>
+                <small>Qualified, not yet scheduled · {q.length} · book from the lead</small>
                 {(more ? q : q.slice(0, 6)).map((l) => (
                   <div key={l.ref} className="vz-kqi">
                     <span title={`${l.ref} · ${l.rm}`}>{l.society} · {flat(l)}</span>
-                    <button type="button" className="vz-btn vz-sm" disabled={!data.can_save} onClick={() => onBook(l)}>Schedule</button>
+                    <Link className="vz-btn vz-sm" to={`/leads?open=${encodeURIComponent(l.ref)}`}>Open lead</Link>
                   </div>
                 ))}
                 {q.length > 6 && <button type="button" className="vz-lnk" onClick={() => setMore(!more)}>{more ? 'Show fewer' : `Show all ${q.length}`}</button>}
@@ -552,110 +546,6 @@ function Review({ d, onSaved }) {
 }
 
 // ── Modals ──
-
-function Modal({ title, sub, children, foot, onClose }) {
-  useEffect(() => { const esc = (e) => e.key === 'Escape' && onClose(); document.addEventListener('keydown', esc); return () => document.removeEventListener('keydown', esc); }, [onClose]);
-  return createPortal(
-    <div className="vz-mscrim" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="vz-dialog" role="dialog" aria-modal="true" aria-label={title}>
-        <div className="vz-mh"><h2>{title}</h2>{sub && <p>{sub}</p>}</div>
-        <div className="vz-mb">{children}</div>
-        <div className="vz-mf">{foot}</div>
-      </div>
-    </div>,
-    document.body,
-  );
-}
-
-function ScheduleModal({ lead: given, leads, onClose, onDone }) {
-  const [lead, setLead] = useState(given);
-  const { data: people } = useGet('/api/visits/people');
-  const startDay = new Date().toLocaleString('en-GB', { ...IST, hour: 'numeric', hour12: false }) >= 17 ? 1 : 0;
-  const [st, setSt] = useState({ exec: '', day: startDay, h: null, access: ACCESS[0], info: '', poc: '' });
-  const date = addDays(todayIso(), st.day);
-  const execs = useMemo(() => {
-    const all = people?.execs || [];
-    const here = lead ? all.filter((e) => e.cities.includes(lead.city)) : [];
-    return [...here, ...all.filter((e) => !here.includes(e))];
-  }, [people, lead]);
-  const exec = execs.find((e) => e.name === st.exec);
-  useEffect(() => { if (!st.exec && execs.length) setSt((s) => ({ ...s, exec: execs[0].name })); }, [execs]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (!lead || !people) return;
-    const m = people.assignees.find((a) => a.name.toLowerCase() === String(lead.rm).toLowerCase());
-    setSt((s) => ({ ...s, poc: m?.email || '' }));
-  }, [lead, people]);
-  const { data: busy } = useGet(st.exec ? `/api/visits/slots?exec=${encodeURIComponent(st.exec)}&date=${date}` : null);
-  const nowH = +new Date().toLocaleString('en-GB', { ...IST, hour: 'numeric', hour12: false });
-  const taken = (h) => (busy?.busy || []).find((b) => Math.abs(toMin(b.time) - h * 60) < 30);
-  const [err, setErr] = useState('');
-  const [saving, setSaving] = useState(false);
-  const direct = lead?.kind === 'D';
-
-  const submit = async () => {
-    if (!lead) return setErr('Pick a property');
-    if (!exec) return setErr('Pick a field executive');
-    if (st.h == null) return setErr('Pick a free slot');
-    if (direct && !exec.phone) return setErr(`${exec.name} has no phone in the Forms app, so Direct can't book them`);
-    if (!direct && !lead.sub_id) return setErr('This CP lead has no submission id');
-    setErr(''); setSaving(true);
-    const time = `${String(st.h).padStart(2, '0')}:00`;
-    const res = direct
-      ? await send('post', '/api/direct/visits/schedule', { oh_id: lead.ref, schedule_date: date, schedule_time: time, field_exec_phone: exec.phone, assigned_by_email: st.poc || undefined })
-      : await send('post', `/api/cp/admin/submissions/${lead.sub_id}/schedule-visit`, { schedule_date: date, schedule_time: time, field_exec_id: exec.id });
-    if (res && (st.info.trim() || st.access !== ACCESS[0])) await send('post', '/api/visits/notes', { lead: lead.ref, access: st.access, info: st.info.trim() });
-    setSaving(false);
-    if (res) { toast(`Visit booked · ${exec.name}, ${fdwIso(date)} ${hLabel(st.h)}`); onDone(); }
-  };
-
-  return (
-    <Modal title="Schedule visit" sub={lead ? `${lead.society} · ${flat(lead)} · ${lead.ref}` : 'Choose a qualified property'} onClose={onClose}
-      foot={<>{err && <span className="vz-err">{err}</span>}<button type="button" className="vz-btn vz-ghost" onClick={onClose}>Cancel</button>
-        <button type="button" className="vz-btn vz-pri" disabled={saving} onClick={submit}>{saving ? 'Booking…' : 'Schedule & notify FE'}</button></>}>
-      {!given && (
-        <label className="vz-f">Property
-          <select value={lead?.ref || ''} onChange={(e) => { setLead(leads.find((l) => l.ref === e.target.value) || null); setSt((s) => ({ ...s, exec: '', h: null })); }}>
-            <option value="">Choose a qualified lead…</option>
-            {leads.map((l) => <option key={l.ref} value={l.ref}>{l.society} · {flat(l)} ({l.ref} · {l.rm})</option>)}
-          </select>
-          {!leads.length && <span className="vz-note">No qualified lead is waiting for a visit.</span>}
-        </label>
-      )}
-      <div className="vz-fr">
-        <label className="vz-f">Field executive
-          <select value={st.exec} onChange={(e) => setSt({ ...st, exec: e.target.value, h: null })}>
-            {!people && <option>Loading…</option>}
-            {execs.map((e) => <option key={e.id} value={e.name}>{e.name}{e.cities.length ? ` · ${e.cities.slice(0, 2).join(', ')}` : ''}{direct && !e.phone ? ' (no phone)' : ''}</option>)}
-          </select>
-        </label>
-        <label className="vz-f">Date
-          <select value={st.day} onChange={(e) => setSt({ ...st, day: +e.target.value, h: null })}>
-            {[0, 1, 2, 3, 4, 5, 6].map((o) => { const iso = addDays(todayIso(), o); return <option key={o} value={o}>{o === 0 ? 'Today, ' : o === 1 ? 'Tomorrow, ' : ''}{fdwIso(iso)}</option>; })}
-          </select>
-        </label>
-      </div>
-      <div>
-        <div className="vz-note" style={{ marginBottom: 6 }}>Free one-hour slots on the FE's calendar</div>
-        <div className="vz-slots">{HOURS.map((h) => {
-          const t = taken(h), past = st.day === 0 && h <= nowH;
-          return <button key={h} type="button" disabled={!!t || past} aria-pressed={st.h === h} title={t ? `Taken: ${t.society || ''} ${[t.tower, t.unit].filter(Boolean).join('-')} at ${timeLabel(t.time)}` : ''}
-            onClick={() => setSt({ ...st, h })}>{slotLabel(h)}</button>;
-        })}</div>
-      </div>
-      {direct && (
-        <label className="vz-f">POC (assigned by)
-          <select value={st.poc} onChange={(e) => setSt({ ...st, poc: e.target.value })}>
-            <option value="">Me</option>{(people?.assignees || []).map((a) => <option key={a.email} value={a.email}>{a.name}</option>)}
-          </select>
-        </label>
-      )}
-      <label className="vz-f">Access<select value={st.access} onChange={(e) => setSt({ ...st, access: e.target.value })}>{ACCESS.map((a) => <option key={a}>{a}</option>)}</select></label>
-      <label className="vz-f">Notes for the FE <span className="vz-note">optional</span>
-        <textarea rows={3} value={st.info} onChange={(e) => setSt({ ...st, info: e.target.value })} placeholder="e.g. Tenant Rahul: 98xxxxxx10, call before reaching. Keys with guard at Tower B gate." /></label>
-      <div className="vz-checks"><Ic n="check" s={16} /> The FE and the POC get the visit on WhatsApp, as when it is booked in {!lead ? 'the portals' : direct ? 'Direct' : 'the CP portal'}.</div>
-    </Modal>
-  );
-}
 
 function CancelModal({ d, onClose, onDone }) {
   const [reason, setReason] = useState(CANCEL_REASONS[0]);

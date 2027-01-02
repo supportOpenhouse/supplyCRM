@@ -182,7 +182,9 @@ def test_tracker_filters():
         assert ids() == ["A", "B", "C", "D", "E", "G"] and ids(status="_nostage_") == ["G"]   # (No Stage / Other) = no status
         assert ids(status="Token Requested") == ["B", "C"] and ids(status="Token Requested", token="approved") == ["B"]
         assert ids(status="Token Requested|_priority_", token="pending") == ["A", "C"]      # a starred flat is never narrowed by the sub-tab
+        assert ids(status="Token Requested", token="approved|pending") == ["B", "C"]
         assert ids(status="Dead - Sold|Listed") == ["D", "E"] and ids(status="_priority_") == ["A"]
+        assert ids(starred="1") == ["A"] and ids(status="Token Requested", starred="1") == []
         assert ids(mm="_blank_") == ["B", "D", "E", "G"] and ids(mm="Golf Course|Sec 150") == ["A", "C"]
         assert ids(poc="_blank_") == ["B", "E", "G"] and ids(poc="Ravi") == ["C", "D"]
         assert ids(source="CP") == ["A"] and ids(source="Direct") == ["B", "C", "D", "E", "G"]   # the current Forms record's source
@@ -190,6 +192,7 @@ def test_tracker_filters():
         assert [f["id"] for f in api._filter([first_direct], {"source": "CP"})] == ["A"]     # a Direct lead came first: still CP
         assert ids(affordable="Yes") == ["C"] and len(ids(affordable="No")) == 5
         assert ids(negfloor="1") == ["A", "B", "D"] and ids(city="Noida") == ["C"]
+        assert ids(negfloor="hide") == ["C", "E", "G"]                                  # the Closure dashboard's "Hide −ve value floors"
         # Followup buckets in IST days: past due / today / tomorrow / within 7 days (+2..+7) / later / none
         for bucket, want in (("past_due", ["A"]), ("today", ["B"]), ("tomorrow", ["C"]), ("week", ["D"]), ("future", ["E"]), ("none", ["G"])):
             assert ids(followup=bucket) == want, bucket
@@ -249,7 +252,10 @@ def test_list_endpoint():
         assert [i["id"] for i in r["items"]] == ["B"] and r["visible"] == 5
         # box counts ignore the status pick; the sub-tab counts only Token Requested flats
         assert r["statuses"] == {"Visit Scheduled": 1, "Token Requested": 2, "Dead - Sold": 1, "—": 1}
-        assert r["token"] == {"approved": 1, "not_approved": 0, "pending": 0}
+        assert r["token"] == {"approved": 1, "not_approved": 0, "pending": 0, "none": 1}      # 'none' = not sent for approval yet
+        # the Closure dashboard's Token requested box: pending or not sent yet; its counts don't change with the pick
+        r = client.get("/api/units?status=Token Requested&token=pending|none", headers=h).get_json()
+        assert [i["id"] for i in r["items"]] == ["C"] and r["token"]["approved"] == 1
         # nothing picked = ALL (every status), In stage newest first; the tiles count as if no status were picked
         flats[0]["stage_at"], flats[1]["stage_at"], flats[2]["stage_at"] = NOW - timedelta(days=3), NOW, NOW - timedelta(days=1)
         flats[2]["partial"] = True

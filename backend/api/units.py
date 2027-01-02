@@ -184,7 +184,8 @@ def _filter(units: list[dict], args, skip: tuple = ()) -> list[dict]:
     get = lambda k: "" if k in skip else (args.get(k) or "").strip()
     many = lambda k: {v for v in get(k).split("|") if v}
     statuses, mms, pocs, buckets = many("status"), many("mm"), many("poc"), many("followup")
-    q, city, source, afford, token, mode, only = get("q").lower(), get("city"), get("source"), get("affordable"), get("token"), get("date"), get("only")
+    q, city, source, afford, mode, only = get("q").lower(), get("city"), get("source"), get("affordable"), get("date"), get("only")
+    tokens = {"" if v == "none" else v for v in many("token")}     # Token Requested's buckets; 'none' = not sent for approval yet
     lo, hi, vmax, age = _day(get("from")), _day(get("to")), _number(get("var_max")), _number(get("age"))
     # the Supply CRM's own filters (no Tracker control): society, BHK, tier, OH price, asking price, ask vs OH price, follow-up pending
     societies, bhks, tiers, oh = many("society"), many("bhk"), many("tier"), get("oh_price")
@@ -199,8 +200,10 @@ def _filter(units: list[dict], args, skip: tuple = ()) -> list[dict]:
             star = PRIORITY in statuses and t["starred"]
             if not star and not (NOSTAGE in statuses and not u["status"]) and (u["status"] or "") not in statuses:
                 return False
-            if token and "Token Requested" in statuses and not star and u["status"] == "Token Requested" and t["token"] != token:
+            if tokens and "Token Requested" in statuses and not star and u["status"] == "Token Requested" and t["token"] not in tokens:
                 return False
+        if get("starred") and not t["starred"]:                # the Closure dashboard's "★ Marked priority", within its tab
+            return False
         if mode in DATE_MODES and not _added(added_on(u), mode, lo, hi, today):
             return False
         if city and u["city"] != city:
@@ -213,7 +216,7 @@ def _filter(units: list[dict], args, skip: tuple = ()) -> list[dict]:
             return False
         if afford and u["affordable"] != (afford == "Yes"):
             return False
-        if get("negfloor") and str(t["floor"] or "").strip().lower() not in NEG_FLOORS:
+        if (nf := get("negfloor")) and (str(t["floor"] or "").strip().lower() in NEG_FLOORS) == (nf == "hide"):   # 'hide' = the Closure dashboard's box
             return False
         if buckets and followup_bucket(u, today) not in buckets:
             return False
@@ -276,7 +279,7 @@ def _tracker_key(v):
 
 # sort key → the cell it sorts, through _tracker_key (the Tracker's sortable columns)
 _SORTS = {k: (lambda u, k=k: u["tk"][k]) for k in ("uid", "city", "locality", "tower", "unit", "config", "area",
-                                                 "floor", "source", "cp_name", "seller", "phone", "poc", "brokerage", "starred")}
+                                                 "floor", "source", "cp_name", "seller", "phone", "poc", "brokerage", "starred", "offer_price")}
 # date columns sort as dates (a LEGACY row's text date is parsed the way the Tracker's new Date() would)
 _SORTS.update({k: (lambda u, k=k: svc._when(u["tk"][k]) if isinstance(u["tk"][k], str) else u["tk"][k]) for k in ("date_added", "key_handover")})
 _SORTS["status"] = lambda u: TABS.index(u["status"]) if u["status"] in TABS else len(TABS)    # tab order
@@ -338,14 +341,15 @@ def list_units():
     # A box answers "how many if I clicked this", so the counts ignore the status (and token) pick. A tile clears the status pick
     # (and toggles itself), so the tiles count with none.
     statuses = Counter(u["status"] or "—" for u in _filter(d["units"], request.args, skip=("status", "token")))
-    tokens = Counter(u["tk"]["token"] for u in _filter(d["units"], request.args, skip=("token",)) if u["status"] == "Token Requested")
+    # Token Requested's buckets, counted like the boxes (ignoring the status and token picks); '' = not sent for approval yet
+    tokens = Counter(u["tk"]["token"] or "none" for u in _filter(d["units"], request.args, skip=("status", "token")) if u["status"] == "Token Requested")
     plain = _filter(d["units"], {**request.args.to_dict(), "status": "", "token": ""}, skip=("only",))
     tile = {k: [u for u in plain if f(u, today)] for k, f in _ONLY.items()}
     oldest = min((u["follow_up"] for u in tile["overdue"]), default=None)
     return jsonify({
         "items": [{**_row(u), "days": _days(u, now), "pending": pending(u, today)} for u in rows[(page - 1) * PAGE_SIZE:page * PAGE_SIZE]],
         "total": len(rows), "page": page, "page_size": PAGE_SIZE, "pages": max(1, -(-len(rows) // PAGE_SIZE)), "as_of": d["as_of"],
-        "visible": sum(map(supply, d["units"])), "statuses": dict(statuses), "token": {k: tokens[k] for k in ("approved", "not_approved", "pending")},
+        "visible": sum(map(supply, d["units"])), "statuses": dict(statuses), "token": {k: tokens[k] for k in ("approved", "not_approved", "pending", "none")},
         "tiles": {
             "due": len(tile["due"]), "overdue": len(tile["overdue"]), "oldest_days": (today - oldest).days if oldest else None,
             "visits": len(tile["visits"]), "visits_overdue": sum(1 for u in tile["visits"] if u["visit_date"] and u["visit_date"] < today),

@@ -1,0 +1,62 @@
+/* The Closure dashboard (pages/Units.jsx), after the Supply OS prototype's Closure dashboard. Builds on leads.css (ld-*): the same
+   filter panel, stage boxes and fit-to-width table; these are the dashboard's own pieces. Colours come from styles.css, so dark mode follows. */
+.cd-vhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.cd-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 16px; border-radius: var(--r-sm); border: 1px solid var(--border);
+  background: var(--surface); color: var(--text); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.cd-btn:hover { border-color: var(--text-muted); }
+.cd-btn:disabled { opacity: .6; cursor: default; }
+
+/* the stage cards */
+.cd-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.cd-tabs button { display: flex; align-items: center; gap: 12px; text-align: left; border: 1px solid var(--border); background: var(--surface); border-radius: 12px;
+  padding: 12px 14px; cursor: pointer; color: var(--text); font: inherit; min-width: 0; }
+.cd-tabs button > svg { flex: none; color: var(--text-muted); }
+.cd-tabs button span { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.cd-tabs button b { font-size: 15px; font-weight: 650; }
+.cd-tabs button small { color: var(--text-muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cd-tabs button i { font-style: normal; font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.cd-tabs button[aria-selected='true'] { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand) inset; background: var(--brand-soft); }
+.cd-tabs button[aria-selected='true'] > svg { color: var(--brand-strong); }
+.cd-tabs button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+@media (max-width: 1000px) { .cd-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .cd-tabs { grid-template-columns: 1fr; } }
+
+.cd-stages { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+.cd-linked { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; background: var(--brand-soft); border: 1px solid var(--brand); border-radius: var(--r-sm);
+  padding: 8px 12px; font-size: 13.5px; }
+
+/* the filter panel */
+.cd-lbl { font-size: 12px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; }
+.cd-seg { display: inline-flex; border: 1px solid var(--border); border-radius: var(--r-sm); overflow: hidden; }
+.cd-seg button { border: 0; border-right: 1px solid var(--border); background: none; padding: 7px 12px; font: inherit; font-size: 13.5px; color: var(--text); cursor: pointer; }
+.cd-seg button:last-child { border-right: 0; }
+.cd-seg button[aria-pressed='true'] { background: var(--text); color: var(--surface); }
+.cd-tog { display: inline-flex; gap: 6px; align-items: center; font-size: 13.5px; border: 1px solid var(--border); border-radius: var(--r-sm); padding: 0 10px; min-height: 38px; cursor: pointer; }
+.cd-tog input { margin: 0; }
+.cd-filters .ld-search { flex-basis: 240px; }
+
+/* the list */
+.cd-table .c-star { width: 3.5%; } .cd-table .c-id { width: 11.5%; } .cd-table .c-added { width: 6%; } .cd-table .c-soc { width: 16.5%; } .cd-table .c-cfg { width: 8.5%; }
+.cd-table .c-price { width: 10%; } .cd-table .c-offer { width: 8%; } .cd-table .c-stage { width: 13.5%; } .cd-table .c-fu { width: 7.5%; } .cd-table .c-poc { width: 8%; }
+.cd-table .c-seller { width: 7%; }
+.cd-srt button { all: unset; cursor: pointer; display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; max-width: 100%; }
+.cd-srt button i { font-style: normal; font-size: 10px; color: var(--text-muted); }
+.cd-srt[aria-sort='ascending'] i, .cd-srt[aria-sort='descending'] i { color: var(--brand-strong); }
+.cd-srt button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 3px; }
+.cd-srt.num button { justify-content: flex-end; width: 100%; }
+.cd-table td:first-child, .cd-table th:first-child { padding-left: 6px; padding-right: 2px; text-overflow: clip; }
+.cd-star { border: 0; background: none; font-size: 17px; line-height: 1; color: var(--text-muted); cursor: pointer; padding: 2px; }
+.cd-star.on { color: #e8a10c; }
+.cd-table .ld-soc a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; color: var(--text); text-decoration: none; }
+.cd-table .ld-soc a:hover { text-decoration: underline; }
+.cd-neg { font-size: 10.5px; font-weight: 700; color: var(--red-fg); }
+.ld-id { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.ld-id b { overflow: hidden; text-overflow: ellipsis; }
+
+/* the opened flat: its lead tabs as the prototype's underlined tabs */
+.cd-xp { border-top: 2px solid var(--brand); padding: 0 18px 18px; position: sticky; left: 0; }
+.cd-xp .ud > .ud-head:first-child { margin: 0 -18px 14px; padding: 0 12px; background: var(--surface); border-bottom: 1px solid var(--border); }
+.cd-xp .ud > .ud-head:first-child .ud-pills { background: none; border: 0; border-radius: 0; padding: 0; gap: 4px; }
+.cd-xp .ud > .ud-head:first-child .ud-pills .tab { border-radius: 0; padding: 12px 12px; min-height: 46px; font-size: 14.5px; font-weight: 500; color: var(--text-muted); }
+.cd-xp .ud > .ud-head:first-child .ud-pills .tab-active { color: var(--text); font-weight: 650; }
+.cd-xp .ud > .ud-head:first-child .seg-thumb { top: auto; bottom: 0; height: 2px; border-radius: 0; background: var(--brand); box-shadow: none; }
