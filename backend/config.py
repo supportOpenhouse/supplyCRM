@@ -50,8 +50,6 @@ READ_ONLY_TEXT        = "READ ONLY FOR YOU AS OF NOW"
 SUPER_ADMINS          = frozenset({"sahaj.dureja@openhouse.in"})
 # May approve a token or send it back here (user, Dec 28 2026): super admins, and Rahool. Emails, lower case. The old Tracker has its own list.
 TOKEN_APPROVERS       = SUPER_ADMINS | {"rahool@openhouse.in"}
-# May save on the Users page (team management) without being a Forms super user (user, Jan 2 2027). Needs a Forms row. Lower case.
-USER_EDITORS          = frozenset({"rajnish@openhouse.in"})
 VIEWING_READ_ONLY     = "VIEWING AS SOMEONE ELSE: READ ONLY"
 
 # Analytics results are cached in-process this long (leadership reads them weekly).

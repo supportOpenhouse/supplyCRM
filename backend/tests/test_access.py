@@ -171,8 +171,6 @@ def test_levels():
     assert access.level(person(forms=forms(is_admin=True, is_super=True)), "users") == "full"
     sup = {**a, "email": next(iter(config.SUPER_ADMINS))}
     assert access.level(sup, "users") == "full" and access.level({**rm, "email": sup["email"]}, "users") is None   # admins only
-    assert access.level({**rm, "email": "rajnish@openhouse.in"}, "users") == "full"                                # config.USER_EDITORS
-    assert access.level({**rm, "email": "rajnish@openhouse.in", "forms": None}, "users") is None                  # but only with a Forms row
     # anything but read / full in the map gives nothing
     assert access.levels(person(forms=forms(access={"tracker": "hidden", "logs": None, "users": "full", "team": "full"}))) == {"home": "read"}
 
