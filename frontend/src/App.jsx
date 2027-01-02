@@ -16,6 +16,7 @@ const PriceChecks = lazy(() => import('./pages/PriceChecks.jsx'));
 const Payouts = lazy(() => import('./pages/Payouts.jsx'));
 const Analytics = lazy(() => import('./pages/Analytics.jsx'));
 const Units = lazy(() => import('./pages/Units.jsx'));
+const Leads = lazy(() => import('./pages/Leads.jsx'));
 const Visits = lazy(() => import('./pages/Visits.jsx'));
 const MatchReview = lazy(() => import('./pages/MatchReview.jsx'));
 const Approvals = lazy(() => import('./pages/Approvals.jsx'));
@@ -88,6 +89,7 @@ export default function App() {
             <Route path="/analytics" element={<RequireAuth page="analytics"><Analytics /></RequireAuth>} />
             <Route path="/pipeline" element={<Navigate to="/units" replace />} />
             <Route path="/units" element={<RequireAuth page="units"><Units /></RequireAuth>} />
+            <Route path="/leads" element={<RequireAuth page="leads"><Leads /></RequireAuth>} />
             <Route path="/units/:ref" element={<RequireAuth page="units"><UnitPage /></RequireAuth>} />
             <Route path="/visits" element={<RequireAuth page="visits"><Visits /></RequireAuth>} />
             <Route path="/price-checks" element={<RequireAuth page="price_checks"><PriceChecks /></RequireAuth>} />

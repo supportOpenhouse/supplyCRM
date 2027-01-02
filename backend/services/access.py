@@ -42,7 +42,7 @@ def _setting(label: str, *pages: str, max: str = "full") -> dict:
 # What an admin sets per person, in the Users page's order. max = the most that can be given: a match decision merges
 # flats for everyone (user, Dec 28). The Users page and its teams are never a setting: admins only.
 SETTINGS: dict[str, dict] = {
-    "tracker": _setting("Supply Tracker", "units", "visits", "price_checks", "performance"),
+    "tracker": _setting("Supply Tracker", "units", "leads", "visits", "price_checks", "performance"),
     "direct": _setting("Direct Inventory", *DIRECT),
     "cp": _setting("CP Inventory", "cp_submissions"),
     "forms": _setting("Supply Forms", *FORMS),

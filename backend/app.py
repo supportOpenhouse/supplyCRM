@@ -32,6 +32,7 @@ from .api import payouts as payouts_api
 from .api import performance as performance_api
 from .api import price_checks as price_checks_api
 from .api import units as units_api
+from .api import leads as leads_api
 from .api import users as users_api
 from .api import visits as visits_api
 from .db import get_conn, get_cp_conn
@@ -92,6 +93,7 @@ def create_app() -> Flask:
     app.register_blueprint(analytics_api.bp)
     app.register_blueprint(home_api.bp)
     app.register_blueprint(units_api.bp)
+    app.register_blueprint(leads_api.bp)
     app.register_blueprint(visits_api.bp)
     app.register_blueprint(notes_api.bp)
     app.register_blueprint(followups_api.bp)

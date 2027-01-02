@@ -7,7 +7,7 @@ import ViewAs from './ViewAs.jsx';
 import { setViewAs, viewingAs } from '../api/client.js';
 import LoadingVeil from './LoadingVeil.jsx';
 import { isFestive } from '../utils/festive.js';
-import { IconHome, IconVisit, IconQualified, IconToken, IconUsers, IconTicketTag, IconTasks, IconMoney, IconReport, IconSun, IconMoon, IconMenu, IconLogout, IconChevron, IconPhone, IconLogs, IconUser } from './icons.jsx';
+import { IconHome, IconLeads, IconVisit, IconQualified, IconToken, IconUsers, IconTicketTag, IconTasks, IconMoney, IconReport, IconSun, IconMoon, IconMenu, IconLogout, IconChevron, IconPhone, IconLogs, IconUser } from './icons.jsx';
 import * as Icons from './icons.jsx';
 import { DIRECT_PAGES, directTitle } from '../direct/pages.js';
 import { CP_PAGES, cpTitle } from '../cp/pages.js';
@@ -15,7 +15,7 @@ import { FORMS_PAGES, formsTitle } from '../forms/pages.js';
 import * as CpIcons from '../cp/components/icons.jsx';
 
 // Modules ported from Direct / CP portals get a nav entry + TITLES key here. Also read by pages/Profile.jsx.
-export const TITLES = { home: 'Home', units: 'Supply Tracker', visits: 'Visits', 'price-checks': 'Price checks', 'match-review': 'Match review', approvals: 'Approvals', payouts: 'CP payouts', partners: 'Channel partners', performance: 'Performance', analytics: 'Analytics', logs: 'Logs', users: 'Users', profile: 'My Profile' };
+export const TITLES = { home: 'Home', units: 'Supply Tracker', leads: 'Leads', visits: 'Visits', 'price-checks': 'Price checks', 'match-review': 'Match review', approvals: 'Approvals', payouts: 'CP payouts', partners: 'Channel partners', performance: 'Performance', analytics: 'Analytics', logs: 'Logs', users: 'Users', profile: 'My Profile' };
 // Pages that cover every app: in the main sidebar, and in the Direct, CP and Forms tabs too, under that tab's address (/direct/logs, /cp/users),
 // so its sidebar stays. Routes: App.jsx.
 const SHARED = [{ to: '/logs', page: 'logs', label: 'Logs', Icon: IconLogs }, { to: '/users', page: 'users', label: 'Users', Icon: IconUser }];
@@ -122,6 +122,7 @@ export default function Layout() {
           {seg === 'direct' ? section('Direct Inventory', DIRECT_NAV) : seg === 'cp' ? section('CP Inventory', CP_NAV) : seg === 'forms' ? section('Supply Forms', FORMS_NAV) : (<>
           {section('Work', [
             { to: '/home', page: 'home', label: 'Home', Icon: IconHome },
+            { to: '/leads', page: 'leads', label: 'Leads', Icon: IconLeads },
             { to: '/units', page: 'units', label: 'Supply Tracker', Icon: IconTicketTag },
             { to: '/visits', page: 'visits', label: 'Visits', Icon: IconVisit },
             { to: '/price-checks', page: 'price_checks', label: 'Price checks', Icon: IconPhone },

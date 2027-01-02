@@ -122,7 +122,7 @@ def test_cp_rules():
     assert not access.sees(person(cp={"kind": "rm", "id": 4, "role": "viewer", "city": None}), flat(cp={"rm_id": 1}))
 
 
-TRACKER_READ = {"home": "read", "units": "read", "visits": "read", "price_checks": "read", "performance": "read"}
+TRACKER_READ = {"home": "read", "units": "read", "leads": "read", "visits": "read", "price_checks": "read", "performance": "read"}
 
 
 def test_admin_sees_all_and_pages():
@@ -136,7 +136,7 @@ def test_admin_sees_all_and_pages():
     cp = person(cp={"kind": "rm", "id": 1, "role": "manager", "city": None})
     assert access.levels(cp) == {**TRACKER_READ, "cp_submissions": "read"}
     assert {p for p in access.PAGES if not p.startswith(("direct_", "cp_", "forms_"))} == {
-        "home", "units", "visits", "price_checks", "performance", "analytics", "approvals", "payouts", "partners", "match_review", "logs", "users"}
+        "home", "units", "leads", "visits", "price_checks", "performance", "analytics", "approvals", "payouts", "partners", "match_review", "logs", "users"}
 
 
 def test_defaults():
@@ -159,7 +159,7 @@ def test_defaults():
 
 def test_levels():
     rm = person(forms=forms(access=None))
-    assert access.levels(rm) == {"home": "read", "units": "full", "visits": "full", "price_checks": "full", "performance": "full"}
+    assert access.levels(rm) == {"home": "read", "units": "full", "leads": "full", "visits": "full", "price_checks": "full", "performance": "full"}
     assert access.level(person(forms=forms(access={})), "units") is None               # saved, nothing given
     assert access.level(person(forms=forms(access={})), "home") == "read"              # always on
     m = person(forms=forms(access={"tracker": "full", "match_review": "full", "logs": "full"}))

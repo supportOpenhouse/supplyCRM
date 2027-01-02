@@ -68,7 +68,7 @@ DUP_REASONS = {"Duplicacy", "Duplicate Rejected"}
 
 DIRECT_SQL = """
 SELECT i.oh_id, i.city, i.society, i.tower, i.unit_no, i.bedrooms, i.area_sqft, i.floor, i.price, i.seller_name,
-       i.seller_phone, i.stage, i.stage_reason, i.follow_up_at, i.created_at, i.assigned_rm_ids, u.name AS owner, s.at AS stage_at
+       i.seller_phone, i.stage, i.stage_reason, i.lead_source, i.follow_up_at, i.created_at, i.assigned_rm_ids, u.name AS owner, s.at AS stage_at
 FROM inventory i
 LEFT JOIN users u ON u.id = i.assigned_rm_ids[1]
 LEFT JOIN (SELECT entity_id, max(created_at) AS at FROM activity_log
@@ -284,7 +284,9 @@ def from_direct(r) -> dict:
             "owner": r["owner"], "channel": "Direct", "assigned_rm_ids": r["assigned_rm_ids"],
             # Direct fills this date on every lead; only these two stages are follow-ups.
             "follow_up": r["follow_up_at"] if r["stage"] in ("call_not_received", "follow_up") else None,
-            "seller": r["seller_name"], "phone": phone10(r["seller_phone"]), "dup": r["stage_reason"] == "invalid_duplicate"}
+            "seller": r["seller_name"], "phone": phone10(r["seller_phone"]), "dup": r["stage_reason"] == "invalid_duplicate",
+            # the portal's own stage and source, for the Leads page (api/leads.py)
+            "raw_stage": r["stage"], "raw_reason": r["stage_reason"], "source": r.get("lead_source")}
 
 
 def from_cp(r) -> dict:
@@ -298,7 +300,7 @@ def from_cp(r) -> dict:
             "detail": detail, "stage_at": aware(r["stage_at"] or r["submitted_at"]), "at": aware(r["submitted_at"]),
             "owner": r["owner"], "rm_id": r["rm_id"], "follow_up": None, "channel": "CP", "cp_code": r["cp_code"], "cp_name": r["cp_name"],
             "cp_phone": phone10(r["cp_phone"]), "occupancy": r["occupancy_status"], "seller": None, "phone": "",
-            "dup": r["status"] == "Rejected" and r["status_reason"] in DUP_REASONS}
+            "dup": r["status"] == "Rejected" and r["status_reason"] in DUP_REASONS, "raw_stage": r["status"], "raw_reason": r["status_reason"]}
 
 
 def from_forms(r) -> dict:
