@@ -35,10 +35,13 @@ def from_units(units: list[dict], today: date) -> list[dict]:
             out.append({
                 "id": r["ref"], "unit_id": u["id"], "society": u["society"], "tower": r["tower"] or u["tower"], "unit": r["unit"] or u["unit"],
                 "partial": not ((r["tower"] or u["tower"]) and (r["unit"] or u["unit"])), "city": u["city"], "micro_market": u["micro_market"],
-                "date": r["visit_date"], "time": r["visit_time"], "booked_on": r["booked_at"].astimezone(IST).date() if r["booked_at"] else r["visit_date"],
+                "date": r["visit_date"], "time": r["visit_time"], "booked_at": r["booked_at"], "booked_on": r["booked_at"].astimezone(IST).date() if r["booked_at"] else r["visit_date"],
                 "exec": r["field_exec"] or "Not assigned", "owner": (r["owner"] or "").strip() or "Unallocated", "channel": r["channel"],
                 "status": st, "detail": (r["cancel_reason"] or r["detail"]) if st == "cancelled" else None, "stage": u["stage"],
-                "moved": r["moved"], "done_at": r["done_at"], "token_at": r["token_at"], "hay": u["hay"]})
+                "moved": r["moved"], "done_at": r["done_at"], "token_at": r["token_at"], "hay": u["hay"],
+                # for the board (Supply OS prototype): the flat's facts and the latest submit of the visit form (a resubmission moves it)
+                "lead_id": r.get("lead_id"), "tier": u.get("tier"), "bhk": r.get("bhk") or u.get("bhk"), "area": r.get("area") or u.get("area"),
+                "ask": r.get("ask") or u.get("ask"), "oh_price": u.get("oh_price"), "submitted_at": r.get("submitted_at") or r["done_at"]})
     return out
 
 
@@ -89,3 +92,38 @@ def completion(visits: list[dict], today: date) -> dict:
     tokens = sum(1 for v in aged if v["token_at"] and v["token_at"] <= v["done_at"] + TOKEN_WINDOW)
     return {**_rate(due), "cancelled": sum(v["status"] == "cancelled" for v in due), "split": [{"label": l, **_rate(vs)} for l, vs in split if vs],
             "token": {"visits": len(aged), "tokens": tokens, "pct": round(tokens * 100 / len(aged), 1) if aged else None}}
+
+
+# ── the board (Supply OS prototype): Scheduled → Completed by the FE → Approved by the POC ──
+#
+#   sched  booked and the visit form not in yet; or in, but the POC sent it back and the FE hasn't resubmitted since
+#   comp   the visit form is in and the POC hasn't decided
+#   appr   the POC approved it here, or the flat has moved past the visit in the portals (the POC went on without this page)
+# Cancelled visits are left off the board (the list and the calendar show them).
+# The POC's decisions are rows in Direct's activity_log under REVIEW_ENTITY (no new table), keyed by the visit's UID;
+# the notes for the FE under the lead's ref, because the portals book the visit and only then does it get a UID.
+
+REVIEW_ENTITY = "supplycrm_visit"
+CHECKS = ("unit", "rooms", "amen", "struct", "bals", "photos", "video")       # the POC's checklist, in the prototype's order
+
+
+def column(v: dict, review: dict | None) -> str | None:
+    if v["status"] == "cancelled":
+        return None
+    if v["status"] in ("scheduled", "overdue"):
+        return "sched"
+    if review and review["action"] == "visit_sent_back" and not (v["submitted_at"] and v["submitted_at"] > review["at"]):
+        return "sched"
+    if review and review["action"] == "visit_approved" and not (v["submitted_at"] and v["submitted_at"] > review["at"]):
+        return "appr"
+    return "appr" if RANK.get(v["stage"], -1) > RANK["Visit done"] else "comp"
+
+
+# The drawer's journey stepper: (label, the flat's stages in it)
+STEPS = (("Lead", ("New", "Contacted")), ("Qualified", ("Qualified",)), ("Visit", ("Visit scheduled", "Visit done")), ("Offer", ("Negotiation",)),
+         ("Closure", ()), ("Token", ("Token",)), ("AMA", ("AMA",)), ("Keys", ("Handover",)), ("Listed", ("Listed",)))
+
+
+def step_of(stage: str) -> int:
+    """Index of the step the flat is on; -1 when it is closed (lost / future prospect)."""
+    return next((i for i, (_, s) in enumerate(STEPS) if stage in s), -1)

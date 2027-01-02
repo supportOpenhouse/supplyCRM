@@ -36,6 +36,22 @@ def test():
     assert rows(visit("1", d(0), booked=datetime(2026, 12, 10, 22, tzinfo=timezone.utc)))[0]["booked_on"] == date(2026, 12, 11)
 
 
+
+def test_board():
+    d = lambda n: TODAY + timedelta(days=n)
+    sched, late, lost, done, moved = rows(visit("1", d(0)), visit("2", d(-1)), visit("3", d(-1), "Lost"), visit("4", d(-2), "Visit done", done=True),
+                                          visit("5", d(-3), "Negotiation", done=True))
+    at = done["submitted_at"]
+    assert [v.column(x, None) for x in (sched, late, lost, done, moved)] == ["sched", "sched", None, "comp", "appr"]
+    back = {"action": "visit_sent_back", "at": at + timedelta(hours=1)}
+    assert v.column(done, back) == "sched"                                           # with the FE again
+    assert v.column({**done, "submitted_at": at + timedelta(hours=2)}, back) == "comp"  # resubmitted since
+    ok = {"action": "visit_approved", "at": at + timedelta(hours=1)}
+    assert v.column(done, ok) == "appr" and v.column({**done, "submitted_at": at + timedelta(hours=2)}, ok) == "comp"
+    assert [v.step_of(s) for s in ("New", "Qualified", "Visit done", "Negotiation", "Token", "Listed", "Lost")] == [0, 1, 2, 3, 5, 8, -1]
+
+
 if __name__ == "__main__":
     test()
+    test_board()
     print("ok")

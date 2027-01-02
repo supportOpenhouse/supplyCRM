@@ -325,7 +325,7 @@ def from_forms(r) -> dict:
             "channel": tk["channel"], "seller": r["owner_broker_name"], "phone": phone10(r["contact_no"]),
             "visit_date": r["schedule_date"], "visit_time": r["schedule_time"],
             "field_exec": (r["field_exec"] or "").strip() or None, "booked_at": aware(r["schedule_submitted_at"]),
-            "done_at": aware(done), "token_at": aware(token), "paid_at": aware(r["token_deal_submitted_at"]), "status": status,
+            "done_at": aware(done), "submitted_at": aware(r["visit_submitted_at"]), "token_at": aware(token), "paid_at": aware(r["token_deal_submitted_at"]), "status": status,
             "signed_at": aware(r["ama_date"]) if r["ama_uploaded"] else None, "sale_price": rupees(r["guaranteed_sale_price"]),
             "moved": len((r["visit_date_history"] or {}).get("reschedules") or []),
             "cancelled_on": (r["visit_date_history"] or {}).get("cancelled_on") or None, "cancel_reason": r["cancel_reason"], "dup": status == "Duplicacy",
