@@ -88,7 +88,9 @@ def level(p: dict, page: str) -> str | None:
     admin = people.is_admin(p)
     if page == "home":
         return "read"
-    if page == "users":         # admins look; saving is for Forms' super users, Forms' own rule
+    if page == "users":         # admins look; saving is for Forms' super users, Forms' own rule, and config.USER_EDITORS
+        if p["forms"] and p["email"].lower() in config.USER_EDITORS:
+            return "full"
         return ("full" if p["forms"]["is_super"] or p["email"] in config.SUPER_ADMINS else "read") if admin else None
     if page in FORMS:           # until the forms open here, admins look at them and nobody else sees them
         if admin:
