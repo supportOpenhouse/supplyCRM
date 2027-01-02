@@ -5,7 +5,9 @@ its own stage rules, and this page only names its stages the same way.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+
+IST = timezone(timedelta(hours=5, minutes=30))
 
 # Lead stages, in funnel order: (key, label)
 STAGES = (("lead", "Lead"), ("active", "Active lead"), ("qualified", "Qualified"), ("cnr", "Call not received"),
@@ -62,6 +64,15 @@ def leads(units: list[dict]) -> list[tuple[dict, dict]]:
 def matches(x: dict, q: str) -> bool:
     hay = " ".join(str(x.get(k) or "") for k in ("ref", "society", "city", "seller", "rm", "cp_name", "micro_market", "source"))
     return q in f"{hay} {x['tower'] or ''}-{x['unit'] or ''} {LABEL[x['stage']]}".lower()
+
+
+def ist_day(v) -> date:
+    """The IST calendar day of a timestamp, a date, or an ISO string of either."""
+    if isinstance(v, str):
+        v = datetime.fromisoformat(v) if "T" in v or " " in v else date.fromisoformat(v[:10])
+    if isinstance(v, datetime):
+        return (v if v.tzinfo else v.replace(tzinfo=timezone.utc)).astimezone(IST).date()
+    return v
 
 
 def newest_first(x: dict):

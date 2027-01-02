@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client.js';
+import SearchableMultiSelect from '../components/SearchableMultiSelect.jsx';
 import RecordingPlayer from '../direct/components/RecordingPlayer.jsx';
 import { formatPrice } from '../utils/format.js';
 import { toast } from '../utils/toast.js';
@@ -11,7 +12,7 @@ import '../leads.css';
 // The Leads page (docs/leads-section-plan.md, steps 1 and 2). Direct, scraper and CP leads in one list, in the lead stages of the
 // Supply OS prototype; the server maps each portal's stage (backend/services/leads.py).
 
-const TONE = { lead: 'lead', active: 'lead', cnr: 'lead', follow_up: 'lead', qualified: 'lead', visit_scheduled: 'visit', post_visit: 'post', rejected: 'x', visit_cancelled: 'x' };
+const TONE = { lead: 'lead', active: 'lead', cnr: 'lead', follow_up: 'lead', qualified: 'lead', visit_scheduled: 'visit', post_visit: 'post', rejected: 'closed', visit_cancelled: 'closed' };
 const NEXT = { lead: 'Log first call', active: 'Qualify lead', cnr: 'Call again', follow_up: 'Qualify lead', qualified: 'Schedule visit', visit_scheduled: 'Visit', post_visit: 'In closure', rejected: 'Closed', visit_cancelled: 'Reschedule or close' };
 const LABEL = { lead: 'Lead', active: 'Active lead', qualified: 'Qualified', cnr: 'Call not received', follow_up: 'Follow up', visit_scheduled: 'Visit scheduled', post_visit: 'Post visit', rejected: 'Rejected', visit_cancelled: 'Visit cancelled' };
 const QUESTIONS = [
@@ -55,68 +56,118 @@ function nextLabel(x) {
   return NEXT[x.stage];
 }
 
-const Chip = ({ stage }) => <span className={`ld-chip ld-${TONE[stage]}`}>{LABEL[stage]}</span>;
-const Src = ({ x }) => <><span className={`ld-src ld-src-${x.kind === 'C' ? 'cp' : x.source === 'Scraper' ? 'scr' : 'dir'}`}>{x.source}</span>{x.cp_name && <span className="ld-note"> {x.cp_name}</span>}</>;
-const Tier = ({ t }) => (t ? <span className={`ld-tier ld-tier-${String(t).slice(0, 1)}`}>Tier {t}</span> : <span className="ld-note">—</span>);
+const Chip = ({ stage }) => <span className={`ld-chip ld-t-${TONE[stage]}`}>{LABEL[stage]}</span>;
+const Src = ({ x }) => <span className={`ld-src ld-src-${x.kind === 'C' ? 'cp' : x.source === 'Scraper' ? 'scr' : 'dir'}`}>{x.source}</span>;
+const Tier = ({ t }) => (t ? <span className={`ld-tier ld-tier-${String(t).slice(-1)}`}>Tier {t}</span> : null);
+
+const CREATED = [['', 'Any time'], ['today', 'Today'], ['yesterday', 'Yesterday'], ['7d', 'Last 7 days'], ['30d', 'Last 30 days'], ['month', 'This month'], ['custom', 'Custom']];
+const FOLLOW = [['', 'Any follow-up'], ['overdue', 'Overdue'], ['today', 'Due today'], ['upcoming', 'Upcoming'], ['none', 'No follow-up date']];
+const SORT = [['created', 'Newest first'], ['created:asc', 'Oldest first'], ['ask', 'Asking: high to low'], ['ask:asc', 'Asking: low to high'],
+  ['variation', 'Variation: highest first'], ['follow_up:asc', 'Follow-up: soonest first'], ['society:asc', 'Society A–Z']];
+const MULTI = [['source', 'Source', 'sources'], ['society', 'Society', 'societies'], ['bhk', 'BHK', 'bhks'], ['tier', 'Tier', 'tiers'], ['mm', 'Micromarket', null], ['rm', 'RM', 'rms']];
+const KEYS = ['q', 'city', 'stage', 'created', 'from', 'to', 'follow', 'min', 'max', 'sort', 'source', 'society', 'bhk', 'tier', 'mm', 'rm'];
+
+// Filters live in the URL, so a filtered view can be shared or bookmarked.
+function useLeadFilters() {
+  const [params, setParams] = useSearchParams();
+  const f = Object.fromEntries(KEYS.map((k) => [k, params.get(k) || '']));
+  const set = (patch) => setParams((p) => {
+    const n = new URLSearchParams(p);
+    Object.entries(patch).forEach(([k, v]) => (v ? n.set(k, v) : n.delete(k)));
+    n.delete('page');
+    return n;
+  }, { replace: true });
+  return [f, set, Number(params.get('page') || 1), (pg) => setParams((p) => { const n = new URLSearchParams(p); n.set('page', pg); return n; })];
+}
 
 export default function Leads() {
-  const [city, setCity] = useState('All');
-  const [q, setQ] = useState('');
-  const [typed, setTyped] = useState('');
-  const [stage, setStage] = useState('all');
-  const [page, setPage] = useState(1);
-  const [open, setOpen] = useState(null);
-  useEffect(() => { const t = setTimeout(() => setQ(typed.trim()), 250); return () => clearTimeout(t); }, [typed]);
-  useEffect(() => setPage(1), [city, q, stage]);
-  const url = `/api/leads?${new URLSearchParams({ city, q, stage, page })}`;
-  const { data, error, reload } = useGet(url);
+  const [f, set, page, setPage] = useLeadFilters();
+  const [typed, setTyped] = useState(f.q);
+  const [open, setOpen] = useState(() => new URLSearchParams(window.location.search).get('open'));   // ?open=<ref>: a link to one lead
+  useEffect(() => { const t = setTimeout(() => typed.trim() !== f.q && set({ q: typed.trim() }), 300); return () => clearTimeout(t); }, [typed]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [sort, dir] = (f.sort || 'created').split(':');
+  const query = new URLSearchParams({ ...Object.fromEntries(KEYS.filter((k) => f[k] && k !== 'sort').map((k) => [k, f[k]])), sort, dir: dir || 'desc', page });
+  const { data, error, reload } = useGet(`/api/leads?${query}`);
+  const { data: opts } = useGet('/api/leads/options', true);
+  const mmOpts = opts ? (f.city ? opts.micro_markets[f.city] || [] : [...new Set(Object.values(opts.micro_markets).flat())].sort()) : [];
+  const active = KEYS.filter((k) => f[k] && !['sort', 'stage', 'from', 'to'].includes(k)).length;
+  const stages = f.stage ? f.stage.split('|') : [];
 
   return (
     <div className="ld-page">
-      <div className="ld-head">
-        <div>
-          <h1>Leads</h1>
-          <p>Qualification stages · direct, CP and scraped leads together, routed to their owner by lead ID</p>
+      <p className="ld-sub">Direct, CP and scraped leads together, in their qualification stages</p>
+
+      <div className="ld-filters" role="search" aria-label="Filters">
+        <div className="ld-frow">
+          <input className="ld-search" type="search" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Search OH ID, society, seller, RM, CP…" aria-label="Search leads" />
+          <select value={f.city} onChange={(e) => set({ city: e.target.value, mm: '' })} aria-label="City"><option value="">All cities</option>{opts?.cities.map((c) => <option key={c}>{c}</option>)}</select>
+          <select value={f.created} onChange={(e) => set({ created: e.target.value, ...(e.target.value !== 'custom' && { from: '', to: '' }) })} aria-label="Created">
+            {CREATED.map(([k, l]) => <option key={k} value={k}>{k ? `Created: ${l}` : 'Created: any time'}</option>)}
+          </select>
+          {f.created === 'custom' && (
+            <span className="ld-range"><input type="date" value={f.from} onChange={(e) => set({ from: e.target.value })} aria-label="Created from" /><span>to</span>
+              <input type="date" value={f.to} onChange={(e) => set({ to: e.target.value })} aria-label="Created to" /></span>
+          )}
+          <select value={f.sort} onChange={(e) => set({ sort: e.target.value === 'created' ? '' : e.target.value })} aria-label="Sort">{SORT.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+        </div>
+        <div className="ld-frow">
+          {MULTI.map(([k, label, optKey]) => (
+            <div key={k} className="ld-ms">
+              <SearchableMultiSelect options={optKey ? opts?.[optKey] || [] : mmOpts} value={f[k] ? f[k].split('|') : []}
+                onChange={(v) => set({ [k]: v.join('|') })} placeholder={label} chips={false} clearLabel={`Any ${label.toLowerCase()}`} />
+            </div>
+          ))}
+          <select value={f.follow} onChange={(e) => set({ follow: e.target.value })} aria-label="Follow-up">{FOLLOW.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+          <span className="ld-range ld-price">
+            <input type="number" min="0" step="1" value={f.min} onChange={(e) => set({ min: e.target.value })} placeholder="Min ₹ L" aria-label="Minimum asking in lakhs" />
+            <span>–</span>
+            <input type="number" min="0" step="1" value={f.max} onChange={(e) => set({ max: e.target.value })} placeholder="Max ₹ L" aria-label="Maximum asking in lakhs" />
+          </span>
+          {(active > 0 || stages.length > 0) && <button type="button" className="btn-link" onClick={() => { setTyped(''); set(Object.fromEntries(KEYS.map((k) => [k, '']))); }}>Clear all</button>}
         </div>
       </div>
-      <div className="ld-bar">
-        <div className="ld-seg" role="group" aria-label="City">
-          {['All', ...(data?.cities || [])].map((c) => <button key={c} type="button" aria-pressed={city === c} onClick={() => setCity(c)}>{c}</button>)}
-        </div>
-        <input className="ld-search" type="search" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Search any field, e.g. Gaur City or OHLND5174B" aria-label="Search leads" />
-      </div>
+
       <div className="ld-stages" role="group" aria-label="Stage">
-        <button type="button" aria-pressed={stage === 'all'} onClick={() => setStage('all')} className="ld-st ld-st-all"><b>{data?.all ?? '…'}</b><span>All</span></button>
-        {(data?.stages || Object.keys(LABEL).map((key) => ({ key, label: LABEL[key], count: null }))).map((s) => (
-          <button key={s.key} type="button" aria-pressed={stage === s.key} onClick={() => setStage(s.key)} className={`ld-st ld-${TONE[s.key]}`}>
-            <b>{s.count ?? '…'}</b><span>{s.label}</span>
+        <button type="button" aria-pressed={!stages.length} onClick={() => set({ stage: '' })} className="ld-st ld-st-all"><b>{data?.all ?? '…'}</b><span>All</span></button>
+        {(data?.stages || Object.keys(LABEL).map((key) => ({ key, label: LABEL[key], count: null }))).map((st) => (
+          <button key={st.key} type="button" aria-pressed={stages.includes(st.key)} className={`ld-st ld-t-${TONE[st.key]}`}
+            title="Click to show this stage; Ctrl/⌘-click to add it to the stages shown"
+            onClick={(e) => set({ stage: (e.metaKey || e.ctrlKey) ? (stages.includes(st.key) ? stages.filter((x) => x !== st.key) : [...stages, st.key]).join('|') : (stages.length === 1 && stages[0] === st.key ? '' : st.key) })}>
+            <b>{st.count ?? '…'}</b><span>{st.label}</span>
           </button>
         ))}
       </div>
+
       {error && <div className="ld-error">{error}</div>}
-      <div className="ld-note">{data ? `Showing ${data.items.length} of ${data.total}` : 'Loading leads…'}</div>
+      <div className="ld-note">{data ? `Showing ${((page - 1) * 100) + (data.items.length ? 1 : 0)}–${(page - 1) * 100 + data.items.length} of ${data.total.toLocaleString('en-IN')}` : 'Loading leads…'}</div>
       <div className="ld-tw">
         <table className="ld-table">
+          <colgroup><col className="c-id" /><col className="c-soc" /><col className="c-cfg" /><col className="c-price" /><col className="c-seller" /><col className="c-stage" />
+            <col className="c-next" /><col className="c-rm" /><col className="c-created" /></colgroup>
           <thead><tr>
-            <th>OH ID</th><th>Source</th><th>City</th><th>Society</th><th>Tier</th><th>BHK</th><th className="num">Floor</th><th className="num">Area</th>
-            <th className="num">Asking</th><th className="num">OH price</th><th className="num">Variation</th><th>Stage</th><th>Next</th><th>Seller</th><th>RM</th><th>Created</th>
+            <th>OH ID · Source</th><th>Society</th><th>Config</th><th className="num">Asking · OH</th><th>Seller</th><th>Stage</th><th>Next</th><th>RM</th><th>Created</th>
           </tr></thead>
           <tbody>
             {data?.items.map((x) => {
               const o = open === x.ref;
               return [
                 <tr key={x.ref} className={o ? 'ld-open' : ''} aria-expanded={o} onClick={() => setOpen(o ? null : x.ref)}>
-                  <td><span className="ld-chev">{o ? '▼' : '▶'}</span><b>{x.ref}</b></td>
-                  <td><Src x={x} /></td><td>{x.city}</td><td>{x.society}{x.also.length > 0 && <span className="ld-also" title={`Also: ${x.also.join(', ')}`}>+{x.also.length}</span>}</td>
-                  <td><Tier t={x.tier} /></td><td>{x.bhk ? `${x.bhk} BHK` : '—'}</td><td className="num">{x.floor || '—'}</td>
-                  <td className="num">{x.area ? `${x.area} sqft` : '—'}</td><td className="num">{formatPrice(x.ask)}</td><td className="num"><b>{formatPrice(x.oh_price)}</b></td>
-                  <td className={`num ${x.variation > 8 ? 'ld-dn' : 'ld-up'}`}>{x.variation == null ? '—' : `${x.variation > 0 ? '+' : ''}${x.variation}%`}</td>
-                  <td><Chip stage={x.stage} /></td><td>{nextLabel(x)}</td><td>{x.seller || '—'}</td><td>{x.rm}</td><td>{fd(x.created)}</td>
+                  <td><div className="ld-id"><span className="ld-chev">{o ? '▾' : '▸'}</span><b title={x.ref}>{x.ref}</b></div>
+                    <div className="ld-sub2 ld-idsub"><Src x={x} />{x.cp_name && <span title={x.cp_name}> {x.cp_name}</span>}</div></td>
+                  <td><div className="ld-soc"><span title={x.society}>{x.society || '—'}</span><Tier t={x.tier} />{x.also.length > 0 && <span className="ld-also" title={`Also: ${x.also.join(', ')}`}>+{x.also.length}</span>}</div>
+                    <div className="ld-sub2">{[x.city, x.micro_market, x.tower && x.unit && `${x.tower}-${x.unit}`].filter(Boolean).join(' · ')}</div></td>
+                  <td>{x.bhk ? `${x.bhk} BHK` : '—'}<div className="ld-sub2">{[x.area && `${x.area} sqft`, x.floor && `Fl ${x.floor}`].filter(Boolean).join(' · ') || '—'}</div></td>
+                  <td className="num"><b>{formatPrice(x.ask)}</b><div className="ld-sub2">OH {formatPrice(x.oh_price)}{x.variation != null && <span className={x.variation > 8 ? 'ld-dn' : 'ld-up'}> · {x.variation > 0 ? '+' : ''}{x.variation}%</span>}</div></td>
+                  <td title={x.seller || ''}>{x.seller || '—'}</td>
+                  <td><Chip stage={x.stage} /></td>
+                  <td className="ld-wrap">{nextLabel(x)}</td>
+                  <td title={x.rm}>{x.rm}</td>
+                  <td>{fd(x.created)}</td>
                 </tr>,
-                o && <tr key={`${x.ref}-x`} className="ld-exp"><td colSpan={16}><Expand lead={x} onSaved={reload} /></td></tr>,
+                o && <tr key={`${x.ref}-x`} className="ld-exp"><td colSpan={9}><Expand lead={x} onSaved={reload} /></td></tr>,
               ];
             })}
-            {data && !data.items.length && <tr><td colSpan={16} className="ld-empty">No leads match these filters</td></tr>}
+            {data && !data.items.length && <tr><td colSpan={9} className="ld-empty">No leads match these filters</td></tr>}
           </tbody>
         </table>
       </div>
@@ -175,7 +226,7 @@ function Timeline({ d }) {
   let last = '';
   return (
     <>
-      <h3 className="ld-h3">Timeline <span className="ld-note">{items.length} entries since {fd(d.created)} · {calls} calls ({ok} connected) · {notesOf(d).length} comments · RM {d.rm}</span></h3>
+      <h3 className="ld-h3">Timeline <span className="ld-note">{items.length} entries since {fd(d.created)} · {calls} calls ({ok} connected) · {notesOf(d).length} comment{notesOf(d).length === 1 ? '' : 's'} · RM {d.rm}</span></h3>
       <div className="ld-tlbar">
         <div className="ld-pills" role="group" aria-label="Filter timeline">
           {F.map(([k, l, n]) => <button key={k} type="button" aria-pressed={f === k} onClick={() => setF(k)}>{l}<i>{n}</i></button>)}
@@ -191,7 +242,7 @@ function Timeline({ d }) {
           return [head, (
             <li key={i} style={{ '--k': KIND[e.k][1] }}>
               <span className="ld-tlt">{tm(e.at)}</span><span className="ld-tlk">{KIND[e.k][0]}</span>
-              <span className="ld-tlx">{e.kind === 'call' ? <b className={e.ok ? 'ld-up' : 'ld-dn'}>{e.text}</b> : e.kind === 'logged_call' ? <><b>Call logged</b> · {e.text}</> : <>{e.title}{e.text && <span className="ld-note"> · {e.text}</span>}</>}</span>
+              <span className="ld-tlx">{e.kind === 'call' ? <b className={e.ok ? 'ld-up' : 'ld-dn'}>{e.text}</b> : e.kind === 'logged_call' ? <><b>Call logged</b> · {e.text}</> : e.k === 'note' ? e.text : <>{e.title}{e.text && <span className="ld-note"> · {e.text}</span>}</>}</span>
               <span className="ld-tlb">{e.who || ''}</span>
             </li>
           )];
@@ -325,7 +376,7 @@ function LogCall({ d, onClose }) {
   return createPortal(
     <div className="ld-scrim" onClick={onClose}>
       <form className="ld-modal ld-form" role="dialog" aria-modal="true" aria-label="Log call" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
-        <div className="ld-mh"><h3>Log call</h3><button type="button" className="ld-x" onClick={onClose} aria-label="Close">×</button></div>
+        <div className="ld-mh"><h3>Log call</h3><button type="button" className="ld-close" onClick={onClose} aria-label="Close">×</button></div>
         <p className="ld-note">{d.society} · {d.tower}-{d.unit} · {d.ref}</p>
         <label className="ld-f">Outcome<select value={f.outcome} onChange={(e) => setF({ ...f, outcome: e.target.value })}>{Object.entries(d.call_outcomes).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
         {f.outcome === 'rejected' && <label className="ld-f">Reason<select value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} required><option value="">Pick a reason</option>{Object.entries(d.reject_reasons).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>}
@@ -389,7 +440,7 @@ function Transcript({ lead, id, onClose }) {
   return createPortal(
     <div className="ld-scrim" onClick={onClose}>
       <div className="ld-modal" role="dialog" aria-modal="true" aria-label="Call transcript" onClick={(e) => e.stopPropagation()}>
-        <div className="ld-mh"><h3>Call transcript</h3><button type="button" className="ld-x" onClick={onClose} aria-label="Close">×</button></div>
+        <div className="ld-mh"><h3>Call transcript</h3><button type="button" className="ld-close" onClick={onClose} aria-label="Close">×</button></div>
         {err && <div className="ld-error">{err}</div>}
         {!c && !err && <p className="ld-note">Loading call…</p>}
         {c && (

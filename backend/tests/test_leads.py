@@ -47,3 +47,17 @@ def test_clean_answers():
             leads.clean_answers(bad)
     assert set(leads.DIRECT_PICK.values()) <= {"lead", "active", "qualified", "call_not_received", "follow_up", "rejected"}
     assert all(stage in (None, *leads.DIRECT_PICK) for _, stage in leads.CALL_OUTCOMES.values())
+
+
+def test_filter():
+    from datetime import timedelta
+    from backend.api import leads as api
+    now = datetime.now(timezone.utc)
+    rows = [leads.row(rec(ref="A", at=now, ask=9_000_000), flat(rec(ref="A"))),
+            leads.row(rec(ref="B", at=now - timedelta(days=40), ask=20_000_000, bhk="2", source="meta"), flat(rec(ref="B"))),
+            leads.row(rec("C", "C1", "Submitted", at=now - timedelta(days=3), cp_name="X"), flat(rec("C", "C1", "Submitted")))]
+    refs = lambda a: [x["ref"] for x in api._filter(rows, a)]
+    assert refs({"created": "today"}) == ["A"] and refs({"created": "7d"}) == ["A", "C1"]
+    assert refs({"min": "190", "max": "250"}) == ["B"] and refs({"source": "CP|Meta"}) == ["B", "C1"] and refs({"bhk": "2"}) == ["B"]
+    assert refs({"follow": "none"}) == ["A", "B", "C1"] and refs({"q": "c1"}) == ["C1"]
+    assert leads.ist_day("2027-01-02") == leads.ist_day(datetime(2027, 1, 1, 20, tzinfo=timezone.utc))

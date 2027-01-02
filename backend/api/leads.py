@@ -33,24 +33,86 @@ def _find(ref: str):
     return d, u, r
 
 
+LIST = lambda v: [x for x in (v or "").split("|") if x]
+
+
+def _day(v) -> date | None:
+    try:
+        return date.fromisoformat(v) if v else None
+    except ValueError:
+        raise ValueError("Dates must be YYYY-MM-DD") from None
+
+
+def _lakhs(v) -> float | None:
+    try:
+        return float(v) * 1e5 if v not in (None, "") else None
+    except ValueError:
+        raise ValueError("Price range is in lakhs, e.g. 80") from None
+
+
+def _filter(rows: list[dict], a) -> list[dict]:
+    """Every filter but the stage (the funnel counts with each stage). a = request args."""
+    today = datetime.now(svc.IST).date()
+    if (city := a.get("city")) and city != "All":
+        rows = [x for x in rows if x["city"] == city]
+    for key, field in (("source", "source"), ("society", "society"), ("bhk", "bhk"), ("tier", "tier"), ("rm", "rm"), ("mm", "micro_market")):
+        if (want := set(LIST(a.get(key)))):
+            rows = [x for x in rows if str(x[field] or "—") in want]
+    lo, hi = _lakhs(a.get("min")), _lakhs(a.get("max"))
+    if lo is not None or hi is not None:
+        rows = [x for x in rows if x["ask"] and (lo is None or x["ask"] >= lo) and (hi is None or x["ask"] <= hi)]
+    if (created := a.get("created")):
+        start, end = {"today": (today, today), "yesterday": (today - timedelta(1), today - timedelta(1)), "7d": (today - timedelta(6), today),
+                      "30d": (today - timedelta(29), today), "month": (today.replace(day=1), today),
+                      "custom": (_day(a.get("from")), _day(a.get("to")))}.get(created, (None, None))
+        rows = [x for x in rows if x["created"] and (start is None or svc.ist_day(x["created"]) >= start) and (end is None or svc.ist_day(x["created"]) <= end)]
+    if (fu := a.get("follow")):
+        def bucket(x):
+            d = x["follow_up"] and svc.ist_day(x["follow_up"])
+            return "none" if not d else "overdue" if d < today else "today" if d == today else "upcoming"
+        rows = [x for x in rows if bucket(x) == fu]
+    if (q := (a.get("q") or "").strip().lower()):
+        rows = [x for x in rows if svc.matches(x, q)]
+    return rows
+
+
+SORTS = {"created": lambda x: x["created"] or datetime.min.replace(tzinfo=timezone.utc), "ask": lambda x: x["ask"] or 0,
+         "variation": lambda x: x["variation"] if x["variation"] is not None else -1e9, "society": lambda x: (x["society"] or "").lower(),
+         "follow_up": lambda x: x["follow_up"] and str(x["follow_up"]) or "9999"}
+
+
 @bp.get("")
 @require_page("leads")
 def listing():
-    """?city= &q= &stage= &page=. The funnel counts ignore the stage pick, so each box says how many a click would show."""
-    rows = _all()
-    if (city := request.args.get("city")) and city != "All":
-        rows = [x for x in rows if x["city"] == city]
-    if (q := (request.args.get("q") or "").strip().lower()):
-        rows = [x for x in rows if svc.matches(x, q)]
+    """Filters: city, q, stage, source|society|bhk|tier|rm|mm ('|'-separated), min/max (asking, lakhs), created (today, yesterday, 7d, 30d,
+    month, custom + from/to), follow (overdue, today, upcoming, none); sort (created, ask, variation, society, follow_up) + dir; page.
+    The funnel counts ignore the stage pick, so each box says how many a click would show."""
+    every = _all()
+    rows = _filter(every, request.args)
     counts = Counter(x["stage"] for x in rows)
     if (stage := request.args.get("stage")) and stage != "all":
-        rows = [x for x in rows if x["stage"] == stage]
-    rows.sort(key=svc.newest_first, reverse=True)
+        rows = [x for x in rows if x["stage"] in stage.split("|")]
+    key = SORTS.get(request.args.get("sort"), SORTS["created"])
+    rows.sort(key=key, reverse=request.args.get("dir", "desc") != "asc")
     page = max(1, request.args.get("page", 1, type=int))
     return jsonify({"items": rows[(page - 1) * PAGE_SIZE:page * PAGE_SIZE], "total": len(rows), "page": page,
                     "pages": max(1, -(-len(rows) // PAGE_SIZE)), "all": sum(counts.values()),
-                    "stages": [{"key": k, "label": l, "count": counts[k]} for k, l in svc.STAGES],
-                    "cities": sorted({x["city"] for x in _all() if x["city"]})})
+                    "stages": [{"key": k, "label": l, "count": counts[k]} for k, l in svc.STAGES]})
+
+
+@bp.get("/options")
+@require_page("leads")
+def options():
+    """The filter bar's choices, from the leads this person sees."""
+    every = _all()
+    pick = lambda f: sorted({str(x[f]) for x in every if x[f]}, key=str.lower)
+    mm = {}
+    for x in every:
+        if x["micro_market"]:
+            mm.setdefault(x["city"], set()).add(x["micro_market"])
+    return jsonify({"cities": pick("city"), "sources": pick("source"), "societies": pick("society"), "tiers": pick("tier"), "rms": pick("rm"),
+                    "bhks": sorted({x["bhk"] for x in every if x["bhk"]}, key=lambda b: float(b) if b.replace(".", "", 1).isdigit() else 99),
+                    "micro_markets": {c: sorted(v) for c, v in mm.items()}})
 
 
 def _calls(u: dict, r: dict, owner_phone) -> list[dict]:
