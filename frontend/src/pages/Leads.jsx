@@ -4,10 +4,11 @@ import { Link } from 'react-router-dom';
 import { api } from '../api/client.js';
 import RecordingPlayer from '../direct/components/RecordingPlayer.jsx';
 import { formatPrice } from '../utils/format.js';
+import { toast } from '../utils/toast.js';
 import useGet from '../utils/useGet.js';
 import '../leads.css';
 
-// The Leads page (docs/leads-section-plan.md, step 1: read-only). Direct, scraper and CP leads in one list, in the lead stages of the
+// The Leads page (docs/leads-section-plan.md, steps 1 and 2). Direct, scraper and CP leads in one list, in the lead stages of the
 // Supply OS prototype; the server maps each portal's stage (backend/services/leads.py).
 
 const TONE = { lead: 'lead', active: 'lead', cnr: 'lead', follow_up: 'lead', qualified: 'lead', visit_scheduled: 'visit', post_visit: 'post', rejected: 'x', visit_cancelled: 'x' };
@@ -21,7 +22,18 @@ const QUESTIONS = [
   ['loan', 'Loan on property', ['No loan', 'Loan · closure needed']],
   ['why', 'Reason for selling', ['Upgrading', 'Relocating', 'Investment exit', 'Financial need', 'Other']],
 ];
-const NOT_YET = 'Saving comes in the next step of the build: this page is read-only for now.';
+const READ_ONLY = 'You can look at this lead but not change it.';
+const todayPlus = (n) => new Date(Date.now() + n * 864e5).toLocaleDateString('en-CA', IST);
+async function send(method, url, body, done) {
+  try {
+    await api[method](url, body);
+    done?.();
+    return true;
+  } catch (e) {
+    toast(e.data?.error || e.message, 'error');
+    return false;
+  }
+}
 
 const IST = { timeZone: 'Asia/Kolkata' };
 const day0 = (t) => new Date(new Date(t).toLocaleDateString('en-CA', IST)).getTime();
@@ -57,7 +69,7 @@ export default function Leads() {
   useEffect(() => { const t = setTimeout(() => setQ(typed.trim()), 250); return () => clearTimeout(t); }, [typed]);
   useEffect(() => setPage(1), [city, q, stage]);
   const url = `/api/leads?${new URLSearchParams({ city, q, stage, page })}`;
-  const { data, error } = useGet(url);
+  const { data, error, reload } = useGet(url);
 
   return (
     <div className="ld-page">
@@ -101,7 +113,7 @@ export default function Leads() {
                   <td className={`num ${x.variation > 8 ? 'ld-dn' : 'ld-up'}`}>{x.variation == null ? '—' : `${x.variation > 0 ? '+' : ''}${x.variation}%`}</td>
                   <td><Chip stage={x.stage} /></td><td>{nextLabel(x)}</td><td>{x.seller || '—'}</td><td>{x.rm}</td><td>{fd(x.created)}</td>
                 </tr>,
-                o && <tr key={`${x.ref}-x`} className="ld-exp"><td colSpan={16}><Expand lead={x} /></td></tr>,
+                o && <tr key={`${x.ref}-x`} className="ld-exp"><td colSpan={16}><Expand lead={x} onSaved={reload} /></td></tr>,
               ];
             })}
             {data && !data.items.length && <tr><td colSpan={16} className="ld-empty">No leads match these filters</td></tr>}
@@ -119,11 +131,12 @@ export default function Leads() {
   );
 }
 
-function Expand({ lead }) {
-  const { data: d, error } = useGet(`/api/leads/${encodeURIComponent(lead.ref)}`);
+function Expand({ lead, onSaved }) {
+  const { data: d0, error, reload } = useGet(`/api/leads/${encodeURIComponent(lead.ref)}`);
   const [tab, setTab] = useState('tl');
-  const x = d || lead;
-  const answered = qDone(x, d);
+  const [logging, setLogging] = useState(false);
+  const d = d0 && { ...d0, saved: () => { reload(); onSaved(); }, logCall: () => setLogging(true) };
+  const answered = qDone(d);
   const tabs = [['tl', 'Timeline'], ['details', 'Lead details'], ['qual', 'Qualification', `${answered}/6`], ['calls', 'Call trail', d ? d.calls.length : null],
     ['pricing', 'Society & pricing'], ['notes', 'Notes', d ? notesOf(d).length : null]];
   return (
@@ -136,24 +149,26 @@ function Expand({ lead }) {
         {!d && !error && <div className="ld-note">Loading…</div>}
         {d && tab === 'tl' && <Timeline d={d} />}
         {d && tab === 'details' && <Details d={d} />}
-        {d && tab === 'qual' && <Qualification d={d} answered={answered} />}
+        {d && tab === 'qual' && <Qualification key={d.qualification?.saved_at || 'new'} d={d} />}
         {d && tab === 'calls' && <CallTrail d={d} />}
         {d && tab === 'pricing' && <Pricing d={d} />}
         {d && tab === 'notes' && <Notes d={d} />}
       </section>
+      {logging && d && <LogCall d={d} onClose={() => setLogging(false)} />}
     </div>
   );
 }
 
-const notesOf = (d) => d.activity.filter((e) => e.kind === 'note');
-const kindOf = (e) => (e.kind === 'call' ? 'call' : e.kind === 'note' ? 'note' : /^Assigned to/.test(e.title) ? 'alloc' : /created|Submitted/i.test(e.title) ? 'create' : 'stage');
+const isNote = (e) => e.kind === 'note' || (e.source === 'CP' && e.title === 'Comment');
+const notesOf = (d) => d.activity.filter(isNote);
+const kindOf = (e) => (e.kind === 'call' || e.kind === 'logged_call' ? 'call' : isNote(e) ? 'note' : /^Assigned to/.test(e.title) ? 'alloc' : /created|Submitted/i.test(e.title) ? 'create' : 'stage');
 const KIND = { call: ['Call', 'var(--ld-visit)'], note: ['Comment', 'var(--ld-onb)'], alloc: ['Allocation', 'var(--ld-closure)'], create: ['Lead created', 'var(--text)'], stage: ['Stage', 'var(--brand)'] };
 
 function Timeline({ d }) {
   const [f, setF] = useState('all');
   const items = useMemo(() => d.activity.map((e) => ({ ...e, k: kindOf(e) })), [d]);
-  const calls = d.calls.length;
-  const ok = d.calls.filter((c) => c.ok).length;
+  const calls = d.calls.filter((c) => c.party !== 'cp').length;
+  const ok = d.calls.filter((c) => c.ok && c.party !== 'cp').length;
   const F = [['all', 'Everything', items.length], ['call', 'Calls', items.filter((e) => e.k === 'call').length], ['note', 'Comments', items.filter((e) => e.k === 'note').length],
     ['stage', 'Stages & updates', items.filter((e) => !['call', 'note'].includes(e.k)).length]];
   const shown = items.filter((e) => f === 'all' || (f === 'stage' ? !['call', 'note'].includes(e.k) : e.k === f));
@@ -165,10 +180,8 @@ function Timeline({ d }) {
         <div className="ld-pills" role="group" aria-label="Filter timeline">
           {F.map(([k, l, n]) => <button key={k} type="button" aria-pressed={f === k} onClick={() => setF(k)}>{l}<i>{n}</i></button>)}
         </div>
-        <form className="ld-addn" onSubmit={(e) => e.preventDefault()} title={NOT_YET}>
-          <input placeholder="Add a comment…" aria-label="Add a comment" disabled /><button type="submit" className="btn-primary" disabled>Add</button>
-        </form>
-        <button type="button" className="btn-ghost" disabled title={NOT_YET}>Log call</button>
+        <CommentBox d={d} placeholder="Add a comment…" />
+        <button type="button" className="btn-ghost" disabled={!d.can_save} title={d.can_save ? '' : READ_ONLY} onClick={d.logCall}>Log call</button>
       </div>
       <ol className="ld-tl">
         {shown.map((e, i) => {
@@ -178,7 +191,7 @@ function Timeline({ d }) {
           return [head, (
             <li key={i} style={{ '--k': KIND[e.k][1] }}>
               <span className="ld-tlt">{tm(e.at)}</span><span className="ld-tlk">{KIND[e.k][0]}</span>
-              <span className="ld-tlx">{e.k === 'call' ? <b className={e.ok ? 'ld-up' : 'ld-dn'}>{e.text}</b> : <>{e.title}{e.text && <span className="ld-note"> · {e.text}</span>}</>}</span>
+              <span className="ld-tlx">{e.kind === 'call' ? <b className={e.ok ? 'ld-up' : 'ld-dn'}>{e.text}</b> : e.kind === 'logged_call' ? <><b>Call logged</b> · {e.text}</> : <>{e.title}{e.text && <span className="ld-note"> · {e.text}</span>}</>}</span>
               <span className="ld-tlb">{e.who || ''}</span>
             </li>
           )];
@@ -198,7 +211,8 @@ function Details({ d }) {
     <>
       <h3 className="ld-h3">Lead details</h3>
       <div className="ld-stage-row"><Chip stage={d.stage} /><span className="ld-note">In {d.kind === 'C' ? 'the CP portal' : 'Direct'}: {d.portal_stage?.replace(/_/g, ' ') || '—'}{d.reason ? ` · ${d.reason.replace(/_/g, ' ')}` : ''}</span></div>
-      <Kv rows={[['Seller', d.seller], ['Phone', d.phone], [d.kind === 'C' ? 'Channel partner' : 'Source', d.kind === 'C' ? `${d.cp_name || '—'}${d.cp_code ? ` · ${d.cp_code}` : ''}` : d.source],
+      <StageEditor d={d} />
+      <Kv rows={[['Seller', d.seller], ['Phone', d.phone || (d.cp_phone ? `CP · ${d.cp_phone}` : null)], [d.kind === 'C' ? 'Channel partner' : 'Source', d.kind === 'C' ? `${d.cp_name || '—'}${d.cp_code ? ` · ${d.cp_code}` : ''}` : d.source],
         ['Assigned RM', d.rm], ['Society', d.society], ['Tower · unit', `${d.tower || '—'} · ${d.unit || '—'}`], ['Config', `${d.bhk ? `${d.bhk} BHK` : '—'} · ${d.area ? `${d.area} sqft` : '—'}`],
         ['Floor', d.floor], ['Asking', formatPrice(d.ask)], ['OH price', formatPrice(d.oh_price)], ['Variation', d.variation == null ? '—' : `${d.variation > 0 ? '+' : ''}${d.variation}%`],
         ['Follow-up', d.follow_up ? rel(d.follow_up) : '—'], ['Locality', [d.micro_market, d.city].filter(Boolean).join(', ')], ['Created', fd(d.created)],
@@ -208,41 +222,127 @@ function Details({ d }) {
   );
 }
 
-function qDone(x, d) {
-  let n = x.ask ? 1 : 0;
-  if (d?.occupancy) n += 1;
-  if (d?.seller_lives) n += 1;
-  return n;
-}
+const answersOf = (d) => {
+  const a = { ...(d?.qualification?.answers || {}) };
+  if (a.ask == null && d?.ask) a.ask = lakhs(d.ask);
+  if (!a.occ && d?.occupancy) a.occ = QUESTIONS[3][2].find((o) => d.occupancy.toLowerCase().startsWith(o.toLowerCase().slice(0, 4))) || null;
+  return a;
+};
+const qDone = (d) => Object.values(answersOf(d)).filter((v) => v != null && v !== '').length;
 
-function Qualification({ d, answered }) {
-  const pre = { ask: lakhs(d.ask), occ: QUESTIONS[3][2].find((o) => (d.occupancy || '').toLowerCase().startsWith(o.toLowerCase().slice(0, 4))) || '' };
+function Qualification({ d }) {
+  const [a, setA] = useState(() => answersOf(d));
+  const [busy, setBusy] = useState(false);
+  const n = QUESTIONS.filter(([k]) => a[k] != null && a[k] !== '').length;
+  const canMark = ['lead', 'active', 'cnr', 'follow_up'].includes(d.stage);
+  const save = async (mark) => {
+    if (mark && n < QUESTIONS.length) { toast(`Answer all ${QUESTIONS.length} questions to qualify (${n} done)`, 'error'); return; }
+    setBusy(true);
+    const ok = await send('put', `/api/leads/${encodeURIComponent(d.ref)}/qualification`, { answers: a, mark }, d.saved);
+    setBusy(false);
+    if (ok) toast(mark ? 'Qualified · ready to schedule a visit' : 'Qualification saved', 'success');
+  };
+  const q = d.qualification || {};
   return (
     <>
-      <h3 className="ld-h3">Qualification <span className="ld-note">{answered} of 6 answered</span></h3>
-      <div className="ld-qbar"><span style={{ width: `${(answered / 6) * 100}%` }} /></div>
+      <h3 className="ld-h3">Qualification <span className="ld-note">{n} of {QUESTIONS.length} answered</span></h3>
+      <div className="ld-qbar"><span style={{ width: `${(n / QUESTIONS.length) * 100}%` }} /></div>
       <div className="ld-qf">
         {QUESTIONS.map(([k, l, o]) => (
           <label key={k} className="ld-f">{l}
             {o === 'num'
-              ? <input type="number" step="0.5" defaultValue={pre.ask} />
-              : <select defaultValue={pre[k] || ''}><option value="">Not asked yet</option>{o.map((v) => <option key={v}>{v}</option>)}</select>}
+              ? <input type="number" step="0.5" value={a[k] ?? ''} disabled={!d.can_save} onChange={(e) => setA({ ...a, [k]: e.target.value === '' ? null : e.target.value })} />
+              : <select value={a[k] || ''} disabled={!d.can_save} onChange={(e) => setA({ ...a, [k]: e.target.value || null })}><option value="">Not asked yet</option>{o.map((v) => <option key={v}>{v}</option>)}</select>}
           </label>
         ))}
       </div>
       {d.seller_lives && <p className="ld-note">From the visit form: seller lives {d.seller_lives}</p>}
       <div className="ld-acts">
-        <button type="button" className="btn-ghost" disabled title={NOT_YET}>Save</button>
-        {!['qualified', 'visit_scheduled', 'post_visit'].includes(d.stage) && <button type="button" className="btn-primary" disabled title={NOT_YET}>Save &amp; mark qualified</button>}
-        <span className="ld-note">{NOT_YET}</span>
+        {d.can_save ? (
+          <>
+            <button type="button" className="btn-ghost" disabled={busy} onClick={() => save(false)}>Save</button>
+            {canMark && <button type="button" className="btn-primary" disabled={busy} onClick={() => save(true)}>Save &amp; mark qualified</button>}
+          </>
+        ) : <span className="ld-note">{READ_ONLY}</span>}
+        {q.saved_at && <span className="ld-note">Last saved by {q.saved_by} · {fd(q.saved_at)}, {tm(q.saved_at)}</span>}
       </div>
     </>
+  );
+}
+
+function CommentBox({ d, placeholder }) {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!text.trim()) return;
+    setBusy(true);
+    const ok = await send('post', `/api/leads/${encodeURIComponent(d.ref)}/comments`, { text }, d.saved);
+    setBusy(false);
+    if (ok) { setText(''); toast('Comment added', 'success'); }
+  };
+  return (
+    <form className="ld-addn" onSubmit={submit} title={d.can_save ? '' : READ_ONLY}>
+      <input value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder} aria-label={placeholder} disabled={!d.can_save || busy} required />
+      <button type="submit" className="btn-primary" disabled={!d.can_save || busy}>Add</button>
+    </form>
+  );
+}
+
+function StageEditor({ d }) {
+  const [stage, setStage] = useState(d.picks.includes(d.stage) ? d.stage : '');
+  const [reason, setReason] = useState('');
+  const [follow, setFollow] = useState(todayPlus(1));
+  const [busy, setBusy] = useState(false);
+  if (!d.can_save) return null;
+  if (!d.picks.includes(d.stage)) return <p className="ld-note">This lead has moved past qualification: its stage changes in the Visits and Supply Tracker flows.</p>;
+  const save = async () => {
+    setBusy(true);
+    const ok = await send('post', `/api/leads/${encodeURIComponent(d.ref)}/stage`, { stage, reason: stage === 'rejected' ? reason : null, follow_up: ['cnr', 'follow_up'].includes(stage) ? follow : null }, d.saved);
+    setBusy(false);
+    if (ok) toast(`Stage · ${LABEL[stage]}`, 'success');
+  };
+  return (
+    <div className="ld-stage-edit">
+      <label className="ld-f">Stage<select value={stage} onChange={(e) => setStage(e.target.value)}>{d.picks.map((k) => <option key={k} value={k}>{LABEL[k]}</option>)}</select></label>
+      {stage === 'rejected' && <label className="ld-f">Reason<select value={reason} onChange={(e) => setReason(e.target.value)}><option value="">Pick a reason</option>{Object.entries(d.reject_reasons).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>}
+      {['cnr', 'follow_up'].includes(stage) && <label className="ld-f">Next follow-up<input type="date" value={follow} onChange={(e) => setFollow(e.target.value)} /></label>}
+      <button type="button" className="btn-primary" disabled={busy || (stage === d.stage && !['cnr', 'follow_up'].includes(stage)) || (stage === 'rejected' && !reason)} onClick={save}>Save stage</button>
+    </div>
+  );
+}
+
+function LogCall({ d, onClose }) {
+  const [f, setF] = useState({ outcome: 'active', follow_up: todayPlus(1), reason: '', note: '' });
+  const [busy, setBusy] = useState(false);
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    const ok = await send('post', `/api/leads/${encodeURIComponent(d.ref)}/calls`, f, d.saved);
+    setBusy(false);
+    if (ok) { toast('Call logged', 'success'); onClose(); }
+  };
+  return createPortal(
+    <div className="ld-scrim" onClick={onClose}>
+      <form className="ld-modal ld-form" role="dialog" aria-modal="true" aria-label="Log call" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
+        <div className="ld-mh"><h3>Log call</h3><button type="button" className="ld-x" onClick={onClose} aria-label="Close">×</button></div>
+        <p className="ld-note">{d.society} · {d.tower}-{d.unit} · {d.ref}</p>
+        <label className="ld-f">Outcome<select value={f.outcome} onChange={(e) => setF({ ...f, outcome: e.target.value })}>{Object.entries(d.call_outcomes).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+        {f.outcome === 'rejected' && <label className="ld-f">Reason<select value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} required><option value="">Pick a reason</option>{Object.entries(d.reject_reasons).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>}
+        {f.outcome !== 'rejected' && <label className="ld-f">Next follow-up<input type="date" value={f.follow_up} onChange={(e) => setF({ ...f, follow_up: e.target.value })} /></label>}
+        <label className="ld-f">Note<textarea rows={3} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} placeholder="What did the owner say?" /></label>
+        {d.kind === 'C' && f.outcome !== 'rejected' && <p className="ld-note">On a CP lead the call is logged; its CP status only changes when rejected.</p>}
+        <div className="ld-acts ld-end"><button type="button" className="btn-ghost" onClick={onClose}>Cancel</button><button type="submit" className="btn-primary" disabled={busy}>Save call</button></div>
+      </form>
+    </div>,
+    document.body,
   );
 }
 
 function CallTrail({ d }) {
   const [show, setShow] = useState(null);
   const ok = d.calls.filter((c) => c.ok).length;
+  const withCp = d.calls.filter((c) => c.party === 'cp').length;
   const last = d.calls[0]?.at;
   const journey = d.activity.filter((e) => e.kind !== 'call' && e.kind !== 'note');
   const rows = [...d.calls.map((c) => ({ at: c.at, c })), ...journey.map((e) => ({ at: e.at, e }))].sort((a, b) => new Date(b.at) - new Date(a.at));
@@ -250,7 +350,7 @@ function CallTrail({ d }) {
     <>
       <h3 className="ld-h3">Call trail &amp; journey</h3>
       <div className="ld-cs"><span><b>{d.calls.length}</b> calls</span><span className="ld-up">{ok} connected</span><span className="ld-dn">{d.calls.length - ok} not connected</span>{last && <span className="ld-note">Last {fd(last)}</span>}</div>
-      {d.kind === 'C' && !d.calls.length && <p className="ld-note">CP leads have the partner's number, not the seller's, so only calls on a Direct lead for the same flat show here.</p>}
+      {d.kind === 'C' && <p className="ld-note">{withCp ? `${withCp} call${withCp === 1 ? '' : 's'} with the channel partner${d.cp_name ? ` (${d.cp_name})` : ''}, from the RMs' Meetings app. A call with a partner can be about any of their flats.` : 'No Meetings-app calls with this channel partner yet.'}</p>}
       <div className="ld-trail">
         {rows.map((r, i) => (
           <div key={i}>
@@ -260,6 +360,7 @@ function CallTrail({ d }) {
                 <span><span className="ld-ck">{r.c.incoming ? '↙ Incoming call' : '↗ Call'}</span> <b className={r.c.ok ? 'ld-up' : 'ld-dn'}>{r.c.ok ? 'Connected' : 'Not connected'}</b>
                   {r.c.ok && r.c.secs ? <span className="ld-note"> · {mmss(r.c.secs)}</span> : null}
                   <span className={`ld-csrc ld-csrc-${r.c.source}`}>{r.c.source === 'meeting_app' ? 'Meetings app' : 'Bonvoice'}</span>
+                  {r.c.party === 'cp' && <span className="ld-csrc ld-csrc-cp">With CP</span>}
                   <br /><small>{r.c.who}</small></span>
                 <span className="ld-call-acts">
                   {r.c.recording_url && <RecordingPlayer src={r.c.recording_url} total={r.c.secs} />}
@@ -271,7 +372,7 @@ function CallTrail({ d }) {
         ))}
         {!rows.length && <p className="ld-note">No calls or events yet.</p>}
       </div>
-      <div className="ld-acts"><button type="button" className="btn-ghost" disabled title={NOT_YET}>Log call</button></div>
+      <div className="ld-acts"><button type="button" className="btn-ghost" disabled={!d.can_save} title={d.can_save ? '' : READ_ONLY} onClick={d.logCall}>Log call</button></div>
       {show && <Transcript lead={d.ref} id={show} onClose={() => setShow(null)} />}
     </>
   );
@@ -405,7 +506,7 @@ function Notes({ d }) {
   return (
     <>
       <h3 className="ld-h3">Notes <span className="ld-note">{notes.length}</span></h3>
-      <form className="ld-addn" onSubmit={(e) => e.preventDefault()} title={NOT_YET}><input placeholder="Add a note…" aria-label="Add a note" disabled /><button type="submit" className="btn-primary" disabled>Add</button></form>
+      <CommentBox d={d} placeholder="Add a note…" />
       <div className="ld-notes">
         {notes.map((n, i) => (
           <div key={i}><span className="ld-av">{(n.who || '?').split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase()}</span>

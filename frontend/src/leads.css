@@ -140,3 +140,12 @@
 .ld-turn-rm { background: var(--brand-softer); }
 .ld-turn b { font-size: 12.5px; color: var(--text-muted); }
 .ld-plain { white-space: pre-wrap; }
+
+/* saving (step 2) */
+.ld-stage-edit { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; padding: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); }
+.ld-stage-edit .ld-f { min-width: 200px; }
+.ld-f textarea { border: 1px solid var(--border); border-radius: var(--r-sm); padding: 8px 12px; background: var(--surface); color: var(--text); font: inherit; font-size: 15px; font-weight: 400; resize: vertical; }
+.ld-f select:disabled, .ld-f input:disabled { opacity: .75; }
+.ld-form { display: flex; flex-direction: column; gap: 12px; width: min(560px, 100%); }
+.ld-end { justify-content: flex-end; }
+.ld-csrc-cp { background: var(--brand-soft); color: var(--brand-strong); }

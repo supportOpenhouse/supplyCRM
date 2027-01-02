@@ -66,3 +66,58 @@ def matches(x: dict, q: str) -> bool:
 
 def newest_first(x: dict):
     return x["created"] or datetime.min.replace(tzinfo=timezone.utc)
+
+
+# ── saving (step 2) ───────────────────────────────────────────────────
+# What the Leads page writes, and where:
+#   Direct lead: stage / follow-up on `inventory` and comments on its note_thread, logged in Direct's activity_log as Direct's own
+#                PATCH and notes endpoints log them (direct/api/inventory/records.py), so Direct's reports and timeline count them.
+#   CP lead:     status on `submissions` (CP write DB) with a submission_events row, comments as CP's own 'comment' events.
+#   Both:        qualification answers and logged calls are rows in Direct's activity_log under entity_type 'supplycrm_lead'
+#                (no new table, no migration; Direct's own screens and counts only read entity_type 'inventory').
+
+QUESTIONS = {
+    "ask": None,
+    "loc": ("In the property", "Same city", "Other city", "NRI"),
+    "urg": ("Immediate · within 30 days", "1–3 months", "3–6 months", "Just exploring"),
+    "occ": ("Self-occupied", "Tenant", "Vacant"),
+    "loan": ("No loan", "Loan · closure needed"),
+    "why": ("Upgrading", "Relocating", "Investment exit", "Financial need", "Other"),
+}
+LOG_ENTITY = "supplycrm_lead"
+
+# Lead stages a person may pick on this page, per portal (visits are booked and closed in their own flows).
+DIRECT_PICK = {"lead": "lead", "active": "active", "qualified": "qualified", "cnr": "call_not_received", "follow_up": "follow_up", "rejected": "rejected"}
+CP_PICK = {"lead": "Submitted", "qualified": "Visit Requested", "rejected": "Rejected"}
+# Reject reasons: Direct's (direct/api/inventory/_common.py VALID_REJECT_REASONS); CP takes free text as status_reason.
+REJECT_REASONS = {"not_interested": "Not interested", "future_prospect": "Future prospect", "sold": "Sold elsewhere", "oh_rejected": "Rejected by Openhouse",
+                  "broker_listing": "Broker listing", "invalid_duplicate": "Duplicate", "number_not_found": "Number not found", "invalid_number": "Invalid number",
+                  "ground_floor": "Ground floor", "listing_removed": "Listing removed"}
+# A logged call's outcome → the stage it moves the lead to (None = stays)
+CALL_OUTCOMES = {"active": ("Connected · interested", "active"), "follow_up": ("Connected · call back later", "follow_up"),
+                 "cnr": ("Not connected / ringing", "cnr"), "rejected": ("Not interested", "rejected"), "other": ("Connected · no change", None)}
+
+
+def clean_answers(given: dict) -> dict:
+    """The six answers as stored: ask a number in lakhs (or None), the rest one of their options or None. Raises ValueError."""
+    out = {}
+    for k, opts in QUESTIONS.items():
+        v = given.get(k)
+        if v in (None, ""):
+            out[k] = None
+        elif opts is None:
+            try:
+                out[k] = round(float(v), 2)
+            except (TypeError, ValueError):
+                raise ValueError("Asking price must be a number in lakhs") from None
+            if not 0 < out[k] < 100000:
+                raise ValueError("Asking price must be in lakhs, e.g. 180 for ₹1.80 Cr")
+        elif v in opts:
+            out[k] = v
+        else:
+            raise ValueError(f"Unknown answer for {k}: {v}")
+    return out
+
+
+def answered(answers: dict | None) -> int:
+    return sum(1 for v in (answers or {}).values() if v not in (None, ""))

@@ -36,3 +36,14 @@ def test_row():
     assert leads.row(d, flat(d, oh=None))["variation"] is None
     assert [r["ref"] for r, _ in leads.leads([u, {**flat(rec("F", "F1")), "records": [rec("F", "F1")]}])] == ["OHLND1", "CP123"]
     assert leads.matches(x, "lotus") and leads.matches(x, "a-101") and leads.matches(x, "lead") and not leads.matches(x, "gaur")
+
+
+def test_clean_answers():
+    import pytest
+    a = leads.clean_answers({"ask": "180", "loc": "NRI", "urg": "", "occ": "Tenant"})
+    assert a == {"ask": 180.0, "loc": "NRI", "urg": None, "occ": "Tenant", "loan": None, "why": None} and leads.answered(a) == 3
+    for bad in ({"ask": "abc"}, {"ask": "18000000"}, {"occ": "Empty"}):
+        with pytest.raises(ValueError):
+            leads.clean_answers(bad)
+    assert set(leads.DIRECT_PICK.values()) <= {"lead", "active", "qualified", "call_not_received", "follow_up", "rejected"}
+    assert all(stage in (None, *leads.DIRECT_PICK) for _, stage in leads.CALL_OUTCOMES.values())
